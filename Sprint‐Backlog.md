@@ -12,12 +12,12 @@
 | --- | --- | --- |
 | 프로젝트 주제 선정 | 2026년 8월 24일 | Amon, Sky, Leon, Gourmet, Lina |
 | 애자일 문서 작성 | 2026년 8월 24일 → 2026년 8월 26일 | Amon, Sky, Leon, Gourmet, Lina |
-| 페르소나 작성 | 2026년 8월 25일 | Gourmet, Lina |
+| 페르소나 작성 | 2026년 8월 25일 | Sky, Gourmet |
 | 린캔버스 작성 | 2026년 8월 25일 → 2026년 8월 26일 | Gourmet, Lina |
 | 기능정의서 작성 | 2026년 8월 26일 → 2026년 8월 28일 | Gourmet, Lina |
-| 와이어프레임 및 화면 설계서 작성 | 2026년 8월 26일 → 2026년 8월 28일 | Gourmet, Lina |
-| 경쟁사 분석 작성 | 2026년 8월 27일 | Amon, Sky, Leon, Gourmet, Lina |
-| IA 작성 | 2026년 8월 27일 → 2026년 8월 28일 | Gourmet, Lina |
+| 와이어프레임 및 화면 설계서 작성 | 2026년 8월 26일 → 2026년 8월 28일 | Amon, Gourmet, Lina |
+| 경쟁사 분석 작성 | 2026년 8월 27일 | Sky, Leon |
+| IA 작성 | 2026년 8월 27일 → 2026년 8월 28일 | Leon |
 | Sprint 1 리뷰 및 회고 | 2026년 8월 28일 | Amon, Sky, Leon, Gourmet, Lina |
 
 ---
