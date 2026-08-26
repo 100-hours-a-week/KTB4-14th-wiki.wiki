@@ -32,16 +32,16 @@ MVP 개발을 시작하기 위한 API, ERD, 서버 구조, FE/BE 프로젝트 �
 
 | 이름 | 기간 | 담당자 |
 | --- | --- | --- |
-| API 설계서 작성 | 2026년 8월 31일 → 2026년 9월 3일 | Gourmet, Lina |
-| ERD 설계서 작성 | 2026년 8월 31일 → 2026년 9월 3일 | Gourmet, Lina |
+| API 설계서 작성 | 2026년 8월 31일 → 2026년 9월 3일 | Gourmet, Lina, Leon |
+| ERD 설계서 작성 | 2026년 8월 31일 → 2026년 9월 3일 | Gourmet, Lina, Leon |
 | 서버 아키텍처 설계 | 2026년 9월 1일 → 2026년 9월 4일 | Amon, Sky |
 | FE GitHub 프로젝트 세팅 | 2026년 9월 4일 → 2026년 9월 5일 | Gourmet, Lina |
 | BE GitHub 프로젝트 세팅 | 2026년 9월 4일 → 2026년 9월 5일 | Gourmet, Lina |
 | 서버 세팅 | 2026년 9월 4일 → 2026년 9월 8일 | Amon, Sky |
-| 모든 API Swagger 작성 | 2026년 9월 8일 → 2026년 9월 10일 | Gourmet, Lina |
+| 모든 API Swagger 작성 | 2026년 9월 8일 → 2026년 9월 10일 | Gourmet, Lina, Leon |
 | FE 프로젝트 환경 세팅 | 2026년 9월 8일 → 2026년 9월 10일 | Gourmet, Lina |
 | BE 프로젝트 환경 세팅 | 2026년 9월 8일 → 2026년 9월 10일 | Gourmet, Lina |
-| 디스콰이엇 홍보 내용 초안 작성 | 2026년 9월 10일 → 2026년 9월 11일 | Gourmet, Lina |
+| 디스콰이엇 홍보 내용 초안 작성 | 2026년 9월 10일 → 2026년 9월 11일 | Amon, Sky, Leon, Gourmet, Lina |
 | Sprint 2 리뷰 및 회고 | 2026년 9월 11일 | Amon, Sky, Leon, Gourmet, Lina |
 
 ---
