@@ -20,7 +20,7 @@
 <details>
 <summary>클라우드</summary>
 
-- [[1단계. EC2 + Docker Compose 기반 초기 배포 설계|Sprint‐Backlog]]
+- [[1단계. EC2 + Docker Compose 기반 초기 배포 설계|1단계-‐-EC2---Docker-Compose-기반-초기-배포-설계]]
 - [[스프린트 백로그|Sprint‐Backlog]]
 - [[스프린트 백로그|Sprint‐Backlog]]
 </details>
