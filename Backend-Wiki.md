@@ -119,6 +119,7 @@ deploy |
 
 ## ERD
 > ERD 이미지 또는 링크 삽입
+<img width="4570" height="2232" alt="image" src="https://github.com/user-attachments/assets/7a8d9592-dda7-483a-9f92-eab7c7071065" />
 
 ---
 
