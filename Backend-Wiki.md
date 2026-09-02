@@ -1,7 +1,7 @@
-# 프로젝트 이름 Backend Wiki
+# AUDIGO Backend Wiki
 
-### [서비스 바로가기](여기에_서비스_URL_삽입)
-[Backend Repository](여기에_백엔드_레포_URL_삽입)
+### [서비스 바로가기](여기에_서비스_URL_삽여기에_서비스_URL_입)
+[Backend Repository](https://github.com/100-hours-a-week/KTB4-14th-BE)
 
 <br />
 
