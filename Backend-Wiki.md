@@ -118,13 +118,14 @@ deploy |
 <br />
 
 ## ERD
+
 > ERD 이미지 또는 링크 삽입
+
 <br />
+
 [GitHub Backend-Wiki (ERD Diagram)](https://github.com/100-hours-a-week/KTB4-14th-BE/wiki/Backend-Wiki)
 
 ---
-
-
 
 ## API
 1. [API 인증 흐름](API 인증 흐름 링크)
