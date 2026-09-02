@@ -119,16 +119,18 @@ deploy |
 
 ## ERD
 > ERD 이미지 또는 링크 삽입
+
+---
+
+## 1. ERD 다이어그램
+- ERD Cloud 링크 또는 이미지 첨부
+[ERD Cloud URL](https://www.erdcloud.com/d/SSauy2XBMtMhpHnNf)
 <details>
 <summary>ERD 다이어그램 보기</summary>
 
 <img width="900" alt="AUDIGO ERD" src="https://github.com/user-attachments/assets/7a8d9592-dda7-483a-9f92-eab7c7071065" />
 
 </details>
----
-
-## 1. ERD 다이어그램
-- ERD Cloud 링크 또는 이미지 첨부
 
 ## 2. 테이블 정의서
 
