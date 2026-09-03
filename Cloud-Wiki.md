@@ -5,7 +5,7 @@
 
 [[2. CSP 결정하기|CSP-결정하기]]
 
-[[3. Kakaocloud|Kakaocloud]]
+[[3. AWS|Kakaocloud]]
 
 ***
 
