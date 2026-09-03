@@ -1,1115 +1,259 @@
 
 # AI Wiki
 
-## 목차
+# 어디고(Audigo) AI 설계
 
-- [단계 1: 모델 API 설계](#단계-1-모델-api-설계)
-- [단계 2: 모델 추론 성능 최적화](#단계-2-모델-추론-성능-최적화)
-- [단계 3: 서비스 아키텍처 모듈화](#단계-3-서비스-아키텍처-모듈화)
+이 문서는 어디고의 V1·V2·V3 기능 중 AI 담당 범위와 Spring Boot 연동 방식을 정리한 문서다.
 
----
-
-# 단계 1: 모델 API 설계
-
-## 1. 왜 필요한가
-
-어디고(Audigo)의 AI 기능은 여행 일정 추천, 음악 추천, 동행자 추천, 체크리스트 생성, 여행 영상 생성처럼 일반 서비스 기능과 처리 방식이 다르다.
-
-AI 기능을 Spring Boot 내부에 직접 구현하면 AI 모델이나 추천 로직이 변경될 때 백엔드 서비스 코드까지 함께 수정해야 한다.
-
-따라서 어디고에서는 **일반 서비스 영역과 AI 영역을 분리**한다.
-
-- React는 사용자 화면과 입력을 담당한다.
-- Spring Boot는 사용자 인증, 여행 데이터 저장, 매칭·채팅 등 일반 서비스 로직을 담당한다.
-- FastAPI는 AI 추천 및 생성 기능을 담당한다.
-
-이를 통해 AI 모델이나 외부 데이터 제공자가 변경되더라도 풀스택 영역에 미치는 영향을 줄인다.
-
----
-
-## 2. 서비스 연동 구조
-
-```mermaid
-flowchart LR
-    FE[React]
-    BE[Spring Boot]
-    AI[FastAPI AI Server]
-    MODEL[AI / Recommendation Logic]
-    EXT[Place · Transit · Music Provider]
-    DB[(Service DB)]
-
-    FE -->|사용자 요청| BE
-    BE -->|AI API 요청| AI
-    AI --> MODEL
-    MODEL --> EXT
-    AI -->|추천·생성 결과| BE
-    BE --> DB
-    BE -->|결과 반환| FE
-```
-
-React가 FastAPI를 직접 호출하지 않고 모든 AI 요청은 Spring Boot를 통해 처리한다.
-
-Spring Boot는 AI 결과를 받은 뒤 필요한 데이터를 서비스 DB에 저장한다.
-
-FastAPI는 서비스 DB를 직접 수정하지 않는다.
-
----
-
-## 3. 풀스택 연동 방식
-
-Spring Boot와 FastAPI를 연결할 때 필요한 기본 설정값은 다음 두 가지로 관리한다.
-
-```text
-AUDIGO_AI_BASE_URL=<AI 서버 주소>
-AUDIGO_AI_API_KEY=<AI API 인증 Key>
-```
-
-### `AUDIGO_AI_BASE_URL`
-
-Spring Boot가 FastAPI 서버를 호출할 때 사용하는 기본 주소이다.
-
-### `AUDIGO_AI_API_KEY`
-
-Spring Boot와 FastAPI 사이의 요청을 인증하기 위한 값이다.
-
-API Key를 실제 HTTP 요청에 어떤 방식으로 전달할지는 **풀스택 연동 명세에서 확정한 규격을 사용한다.**
-
-Wiki에서는 `X-AI-API-Key` 등 별도의 헤더 이름을 임의로 정의하지 않는다.
-
----
-
-## 4. API 명세 관리 기준
-
-AI Wiki와 풀스택 연동 명세의 역할을 구분한다.
-
-```mermaid
-flowchart TD
-    A["기능정의서<br/>사용자가 어떤 기능을 사용하는가"]
-    B["AI Wiki<br/>왜 AI가 필요하고 어떻게 구성하는가"]
-    C["풀스택 연동 명세<br/>어떤 API와 데이터를 주고받는가"]
-    D["FastAPI / Spring Boot 구현"]
-
-    A --> B
-    B --> C
-    C --> D
-```
-
-실제 개발에서 다음 항목은 **「어디고(Audigo) 모델 API - 풀스택 연동 명세」를 기준으로 사용한다.**
-
-- Base URL
-- API Key
-- HTTP Method
-- Endpoint
-- Request 필드
-- 필수 / 선택 여부
-- 데이터 타입
-- Response 필드
-- 작업 상태값
-- 오류 응답 규격
-
-Wiki와 연동 명세에 차이가 발생할 경우 실제 연동에 사용되는 **풀스택 연동 명세를 우선 기준으로 맞춘다.**
-
----
-
-## 5. AI 기능 적용 범위
-
-| 버전 | AI 기능 | 담당 |
-|---|---|---|
-| V1 | 여행 일정 추천 | FastAPI |
-| V1 | 여행 음악 추천 | FastAPI |
-| V2 | 동행자 후보 추천 | FastAPI |
-| V3 | 여행 체크리스트 생성 | FastAPI |
-| V3 | 여행 영상 생성 | FastAPI |
-
-다음 기능은 AI 기능이 아니므로 Spring Boot에서 처리한다.
-
-- 회원가입 / 로그인
-- 여행 정보 저장
-- 사용자 정보 관리
-- 매칭 동의 / 거절
-- 차단
-- 채팅방 생성
-- 메시지 송수신
-- 알림
-- 체크리스트 항목 수정·삭제·완료 처리
-
----
-
-## 6. API 목록
-
-| Method | Endpoint | 기능 | 적용 버전 |
+| 서비스 버전 | 사용자 기능 | AI 담당 범위 | 현재 상태 |
 |---|---|---|---|
-| `POST` | `/itinerary-jobs` | 여행 일정 추천 작업 생성 | V1 |
-| `GET` | `/jobs/{job_id}` | AI 작업 상태 및 결과 조회 | 공통 |
-| `POST` | `/music-recommendations` | 여행 음악 추천 | V1 |
-| `POST` | `/traveler-match-jobs` | 동행자 후보 추천 | V2 |
-| `POST` | `/checklists` | 여행 체크리스트 생성 | V3 |
-| `POST` | `/video-jobs` | 여행 영상 생성 작업 | V3 |
+| V1 | 여행 일정·음악 추천 | 일정 생성, 음악 한 곡 추천 | 구현·테스트 완료 |
+| V2 | 동행자 매칭 | 사전 필터된 후보의 추천 순위 계산 | API 계약 초안 |
+| V3 | 체크리스트·여행 영상 | 체크리스트 초안, 영상 생성 | API 계약 초안 |
 
-실제 API Prefix와 최종 Endpoint는 **풀스택 연동 명세에 정의된 값을 기준으로 사용한다.**
+`/api/ai/v1`의 `v1`은 API 계약 버전이며, 위 표의 V1·V2·V3는 서비스 출시 단계를 뜻한다.
 
 ---
 
-## 7. V1 여행 일정 추천
+# 단계 1. 모델 API 설계
 
-### 필요한 입력 정보
+## 왜 AI API를 분리하는가
 
-여행 일정 추천에는 사용자가 여행 생성 과정에서 입력한 정보를 사용한다.
+추천 로직과 외부 데이터 제공자는 서비스 개발 중에도 바뀔 가능성이 높다. AI 기능을 Spring Boot 안에 넣으면 추천 방식을 바꿀 때 일반 서비스 코드도 함께 수정해야 한다.
 
-| 구분 | 내용 |
+따라서 React는 Spring Boot만 호출하고, Spring Boot가 필요한 정보만 FastAPI에 전달한다. FastAPI는 추천·생성 결과를 반환하며 서비스 DB를 직접 수정하지 않는다.
+
+```mermaid
+flowchart LR
+    FE[React] -->|사용자 요청| BE[Spring Boot]
+    BE -->|필요한 여행 정보| AI[FastAPI]
+    AI --> LOGIC[추천·생성 로직]
+    LOGIC --> DATA[장소·교통·음악 데이터]
+    AI -->|job_id 또는 결과| BE
+    BE --> DB[(Service DB)]
+    BE -->|저장된 결과| FE
+```
+
+이 구조를 선택한 이유는 다음과 같다.
+
+- 사용자·여행 데이터의 저장 책임을 Spring Boot로 통일할 수 있다.
+- 모델이나 데이터 제공자가 바뀌어도 API 계약을 유지할 수 있다.
+- 오래 걸리는 생성 작업을 일반 서비스 요청과 분리할 수 있다.
+
+## 역할 구분
+
+| 담당 | 역할 |
 |---|---|
-| 여행 기본 정보 | 여행 제목, 여행 지역, 여행 기간 |
-| 인원 정보 | 여행 인원, 동행 유형 |
-| 여행 취향 | 여행 테마, 일정 밀도 |
-| 이동 조건 | 선호 이동수단, 거리 선호 |
-| 예산 | 여행 예산 범위 |
-| 음식 취향 | 선호 음식 종류 |
-| 필수 장소 | 사용자가 지도에서 직접 선택한 장소 |
-| 제외 장소 | 추천에서 제외할 장소 |
-| 추가 요청 | 사용자가 입력한 자유 요청 |
+| React | 사용자 입력과 결과 화면 |
+| Spring Boot | 사용자·여행 저장, 매칭 정책, 채팅, 알림, AI 결과 저장 |
+| FastAPI | 일정·음악·동행자 추천, 체크리스트·영상 생성 |
 
-정확한 Request 필드명과 데이터 타입은 풀스택 연동 명세의 Request 규격을 사용한다.
+동행자 매칭 동의·차단·확정과 채팅은 AI 기능이 아니므로 Spring Boot가 처리한다.
 
----
+## API 목록
 
-### 여행 일정 생성 흐름
+| 서비스 버전 | Method | Endpoint | 기능 | 방식 | 상태 |
+|---|---|---|---|---|---|
+| V1 | `POST` | `/api/ai/v1/itinerary-jobs` | 여행 일정 생성 접수 | 비동기 | 구현 |
+| 공통 | `GET` | `/api/ai/v1/jobs/{job_id}` | 작업 상태·결과 조회 | 동기 | 구현 |
+| V1 | `POST` | `/api/ai/v1/music-recommendations` | 여행 음악 한 곡 추천 | 동기 | 구현 |
+| V2 | `POST` | `/api/ai/v1/traveler-match-jobs` | 동행자 후보 추천 접수 | 비동기 | 초안 |
+| V3 | `POST` | `/api/ai/v1/checklists` | 여행 체크리스트 생성 | 동기 | 초안 |
+| V3 | `POST` | `/api/ai/v1/video-jobs` | 여행 영상 생성 접수 | 비동기 | 초안 |
 
-```mermaid
-sequenceDiagram
-    actor U as 사용자
-    participant FE as React
-    participant BE as Spring Boot
-    participant AI as FastAPI
-    participant W as AI Worker
+세부 필드와 오류 코드는 팀 REST API 명세서의 `AUDIGO AI 인공지능` 탭을 기준으로 관리한다.
 
-    U->>FE: 여행 조건 입력
-    FE->>BE: 여행 일정 생성 요청
-    BE->>AI: AI 일정 생성 요청
+## V1 여행 일정 요청
 
-    AI->>W: 일정 생성 작업 등록
-    AI-->>BE: 작업 ID 반환
-    BE-->>FE: 일정 생성 중 상태
-
-    W->>W: 장소 후보 검색
-    W->>W: 이동 정보 확인
-    W->>W: 경로 계산
-    W->>W: 추천 일정 생성
-
-    BE->>AI: 작업 상태 조회
-
-    alt 생성 완료
-        AI-->>BE: 일정 결과 반환
-        BE->>BE: 여행 일정 저장
-        BE-->>FE: 생성 완료
-    else 생성 중
-        AI-->>BE: 처리 중 상태
-    else 생성 실패
-        AI-->>BE: 실패 상태
-        BE-->>FE: 일정 생성 실패 안내
-    end
-```
-
----
-
-### 비동기로 처리하는 이유
-
-여행 일정 생성에는 단순한 AI 모델 호출만 포함되는 것이 아니다.
-
-```mermaid
-flowchart LR
-    A[장소 후보 검색]
-    B[장소 정보 확인]
-    C[이동시간 조회]
-    D[경로 계산]
-    E[추천 결과 생성]
-    F[결과 검증]
-
-    A --> B --> C --> D --> E --> F
-```
-
-외부 API 응답속도나 여행 기간에 따라 처리시간이 달라질 수 있다.
-
-따라서 Spring Boot가 요청 연결을 계속 유지하기보다 **작업 ID를 기준으로 생성 상태를 관리하는 비동기 방식**을 사용한다.
-
----
-
-### 작업 처리 구조
-
-```mermaid
-sequenceDiagram
-    participant BE as Spring Boot
-    participant AI as FastAPI
-    participant W as AI Worker
-
-    BE->>AI: AI 생성 요청
-    AI->>W: 작업 생성
-    AI-->>BE: 작업 ID 반환
-
-    W->>W: AI 작업 처리
-
-    BE->>AI: 작업 상태 조회
-
-    alt 처리 중
-        AI-->>BE: 처리 중
-    else 처리 완료
-        AI-->>BE: 완료 결과
-    else 처리 실패
-        AI-->>BE: 실패 결과
-    end
-```
-
-Spring Boot는 반환받은 작업 ID와 사용자의 여행 생성 요청을 연결해 관리한다.
-
-실제 작업 ID 필드명과 상태값은 풀스택 연동 명세를 따른다.
-
----
-
-### 여행 일정 결과
-
-AI가 생성한 결과에는 프론트에서 실제 여행 일정을 표시할 수 있는 정보가 포함되어야 한다.
-
-| 구분 | 내용 |
-|---|---|
-| 날짜 | 여행 날짜 |
-| 장소 | 추천된 장소 |
-| 장소 식별 정보 | 지도 서비스의 장소 식별값 |
-| 위치 | 위도·경도 등 지도 표시 정보 |
-| 시간 | 도착·출발·체류 관련 정보 |
-| 이동 | 다음 장소까지의 이동 정보 |
-| 추천 정보 | 장소를 선택한 이유 |
-
-AI가 장소 이름을 임의로 생성해서 반환하기보다 **외부 장소 데이터에서 확인된 장소를 기준으로 추천**하는 방향으로 설계한다.
-
----
-
-## 8. V1 음악 추천
-
-여행 지역과 여행 분위기, 일정 등을 이용해 여행 중 들을 음악을 추천한다.
-
-```mermaid
-sequenceDiagram
-    participant FE as React
-    participant BE as Spring Boot
-    participant AI as FastAPI
-    participant MUSIC as Music Provider
-
-    FE->>BE: 음악 추천 요청
-    BE->>AI: 여행 정보 전달
-    AI->>AI: 여행 분위기 분석
-    AI->>MUSIC: 음악 후보 조회
-    MUSIC-->>AI: 음악 정보
-    AI-->>BE: 추천 음악
-    BE-->>FE: 음악 정보 반환
-```
-
-음악 추천은 여행 일정 생성보다 처리 과정이 짧기 때문에 동기 처리하는 방향을 기본으로 한다.
-
-실제 재생 기능은 사용할 음악 플랫폼의 API 및 재생 정책에 맞춰 연결한다.
-
----
-
-## 9. V2 동행자 추천
-
-동행자 추천에서 AI가 모든 사용자를 직접 조회하거나 개인정보를 관리하지 않는다.
-
-매칭 가능 여부와 안전 관련 조건은 먼저 Spring Boot에서 처리한다.
-
-```mermaid
-flowchart TD
-    A[전체 사용자]
-    B[매칭 동의 사용자]
-    C[차단 사용자 제외]
-    D[여행 기간 조건]
-    E[여행 목적지 조건]
-    F[AI 추천 대상 후보]
-    G[취향 기반 AI 랭킹]
-    H[동행자 추천 결과]
-
-    A --> B
-    B --> C
-    C --> D
-    D --> E
-    E --> F
-    F --> G
-    G --> H
-```
-
-FastAPI는 이미 필터링된 후보를 대상으로 여행 취향과 여행 스타일을 비교해 추천 순위를 계산한다.
-
-다음 기능은 Spring Boot에서 처리한다.
-
-- 매칭 동의
-- 매칭 거절
-- 사용자 차단
-- 매칭 수락
-- 채팅방 생성
-- 채팅 메시지
-
----
-
-## 10. V3 체크리스트
-
-여행 목적지, 일정, 여행 기간 등의 정보를 이용해 여행 준비 체크리스트를 생성한다.
-
-```mermaid
-sequenceDiagram
-    participant FE as React
-    participant BE as Spring Boot
-    participant AI as FastAPI
-
-    FE->>BE: 체크리스트 생성 요청
-    BE->>AI: 여행 정보 전달
-    AI->>AI: 준비물 체크리스트 생성
-    AI-->>BE: 체크리스트 결과
-    BE->>BE: 체크리스트 저장
-    BE-->>FE: 체크리스트 표시
-```
-
-AI는 최초 체크리스트를 생성하는 역할을 담당한다.
-
-생성 이후 사용자가 수행하는 다음 기능은 Spring Boot에서 관리한다.
-
-- 항목 추가
-- 항목 수정
-- 항목 삭제
-- 체크 / 체크 해제
-
----
-
-## 11. V3 여행 영상
-
-영상 생성은 사진 분석과 영상 렌더링이 필요하기 때문에 다른 AI 기능보다 처리시간과 자원 사용량이 크다.
-
-따라서 여행 영상은 비동기 작업으로 처리한다.
-
-```mermaid
-sequenceDiagram
-    actor U as 사용자
-    participant FE as React
-    participant BE as Spring Boot
-    participant AI as FastAPI
-    participant VW as Video Worker
-
-    U->>FE: 여행 사진 선택
-    FE->>BE: 영상 생성 요청
-    BE->>AI: 영상 생성 작업 요청
-
-    AI->>VW: 영상 생성 작업 등록
-    AI-->>BE: 작업 ID 반환
-    BE-->>FE: 영상 생성 중 표시
-
-    VW->>VW: 사진 분석 및 선별
-    VW->>VW: 영상 구성
-    VW->>VW: 영상 렌더링
-
-    BE->>AI: 작업 상태 조회
-    AI-->>BE: 영상 생성 결과
-    BE-->>FE: 생성 완료 알림
-```
-
-영상 작업은 다른 추천 기능과 자원 사용 특성이 다르기 때문에 별도 Worker로 분리할 수 있도록 설계한다.
-
----
-
-## 12. 오류 처리
-
-AI API에서는 다음과 같은 실패 상황을 고려한다.
-
-| 상황 | 처리 방향 |
-|---|---|
-| 잘못된 요청값 | 입력 오류 반환 |
-| AI API 인증 실패 | 서버 설정 및 API Key 확인 |
-| 지원하지 않는 여행지 | 지원하지 않는 지역 안내 |
-| 외부 장소 API 실패 | 제한적으로 재시도 후 실패 처리 |
-| 외부 교통 API 실패 | 제한적으로 재시도 후 실패 처리 |
-| FastAPI 연결 실패 | Spring Boot에서 재시도 또는 실패 처리 |
-| AI 작업 처리 실패 | 실패 상태 반환 |
-| 처리시간 초과 | 작업 실패 또는 재시도 정책 적용 |
-
-구체적인 HTTP Status Code와 Error Code는 풀스택 연동 명세에서 정의한 규격을 사용한다.
-
----
-
-## 13. AI에 전달하는 데이터 기준
-
-AI API에는 추천 및 생성에 필요한 정보만 전달한다.
-
-### 전달하는 정보
-
-- 여행 목적지
-- 여행 기간
-- 여행 취향
-- 여행 인원
-- 이동수단
-- 예산
-- 선택한 장소
-- 추천에 필요한 조건
-
-### AI 처리에 불필요한 정보
-
-- 비밀번호
-- 전화번호
-- 이메일
-- 불필요한 회원 개인정보
-- 전체 채팅 내용
-
-사용자 및 여행 데이터의 원본은 Spring Boot와 Service DB에서 관리한다.
-
----
-
-## 14. 모델 API 설계 검토 요청
-
-어디고의 AI 기능은 다음 구조로 연결한다.
-
-```mermaid
-flowchart LR
-    FE[React]
-    BE[Spring Boot]
-    AI[FastAPI]
-
-    FE --> BE
-    BE --> AI
-    AI --> BE
-    BE --> FE
-```
-
-풀스택 팀에는 AI 서버 연동에 필요한 **Base URL과 API Key**를 전달한다.
-
-세부 Endpoint, Request, Response, 상태값 및 오류 규격은 별도의 풀스택 연동 명세에서 관리한다.
-
-V1의 여행 일정 추천과 음악 추천부터 적용하고 V2 동행자 추천, V3 체크리스트 및 여행 영상 기능으로 같은 구조를 확장하고자 한다.
-
----
-
-# 단계 2: 모델 추론 성능 최적화
-
-## 1. 우리가 먼저 볼 문제
-
-어디고에서 AI 기능이 느려지는 원인은 모델 호출 하나만이 아니다.
-
-특히 여행 일정 추천은 다음 과정이 함께 수행된다.
-
-```mermaid
-flowchart LR
-    A[여행 조건 입력]
-    B[장소 후보 검색]
-    C[장소 정보 확인]
-    D[이동시간 조회]
-    E[경로 계산]
-    F[추천 결과 생성]
-    G[결과 검증]
-
-    A --> B --> C --> D --> E --> F --> G
-```
-
-따라서 더 큰 모델이나 더 빠른 모델을 먼저 찾기보다 **불필요한 장소 후보와 외부 API 요청을 줄이는 것**을 우선한다.
-
-현재 실제 장소·교통 데이터 제공자가 연결되기 전에는 실측할 수 없는 값을 성능 결과처럼 사용하지 않는다.
-
----
-
-## 2. 초기 성능 목표
-
-다음 값은 실제 측정 결과가 아니라 개발 과정에서 검증할 **초기 목표값**이다.
-
-| 기능 | 사용자 경험 | 초기 목표 |
-|---|---|---:|
-| V1 여행 일정 추천 | 생성 중 화면 → 완료 | 작업 완료 p95 15초 이하 |
-| V1 음악 추천 | 즉시 결과 | API p95 2초 이하 |
-| V2 동행자 추천 | 매칭 중 화면 | 작업 완료 p95 5초 이하 |
-| V3 체크리스트 | 즉시 결과 | API p95 3초 이하 |
-| V3 여행 영상 | 비동기 완료 알림 | 30초 영상 p95 90초 이하 |
-
-성능은 속도만으로 평가하지 않는다.
-
-다음과 같은 결과는 빠르게 생성되더라도 실패한 결과로 판단한다.
-
-- 필수 방문 장소가 누락됨
-- 실제 존재하지 않는 장소가 포함됨
-- 방문할 수 없는 일정이 생성됨
-- 이동시간상 실행하기 어려운 일정이 생성됨
-
----
-
-## 3. 측정 방법
-
-서울, 부산 등 여러 지역을 대상으로 서로 다른 여행 조건을 준비한다.
-
-예를 들어 다음 조건을 반복 테스트한다.
-
-- 당일치기
-- 1박 2일
-- 2박 3일
-- 여행 속도 변경
-- 이동수단 변경
-- 필수 방문 장소 포함
-- 필수 방문 장소 없음
-
-각 요청에서 전체 시간뿐 아니라 구간별 처리시간을 기록한다.
-
-```mermaid
-flowchart LR
-    A[큐 대기]
-    B[장소 검색]
-    C[이동시간 조회]
-    D[경로 계산]
-    E[설명 생성]
-    F[결과 검증]
-
-    A --> B --> C --> D --> E --> F
-```
-
-### 기록할 지표
-
-- p50 처리시간
-- p95 처리시간
-- 외부 API 호출 수
-- AI 작업 실패율
-- 외부 API 실패율
-- 결과 검증 실패율
-- 실행 가능한 일정 비율
-
-최적화 전후에는 동일한 입력과 동일한 모델 버전을 사용해 비교한다.
-
----
-
-## 4. 예상 병목
-
-| 우선순위 | 예상 원인 | 해결 방향 |
-|---:|---|---|
-| 1 | 장소 후보가 너무 많음 | 지역·취향·운영조건으로 후보 축소 |
-| 2 | 외부 API를 순서대로 조회 | 독립 요청 병렬 처리 |
-| 3 | 같은 장소 정보를 반복 조회 | 장소 정보 캐시 |
-| 4 | 동일 이동 경로 반복 조회 | 이동시간 캐시 |
-| 5 | AI 응답이 지나치게 김 | 구조화된 결과와 설명 길이 제한 |
-| 6 | 동행자 후보 전체 비교 | Spring Boot에서 사전 필터 |
-| 7 | 영상 작업이 추천 자원을 사용 | 영상 Worker 분리 |
-
----
-
-## 5. 여행 장소 후보 축소
-
-전체 장소를 AI에 전달하지 않는다.
-
-먼저 사용자의 조건으로 장소 후보를 줄인 뒤 경로 계산을 수행한다.
-
-```mermaid
-flowchart TD
-    A[전체 장소 후보]
-    B[여행 지역 필터]
-    C[여행 취향 필터]
-    D[영업·방문 가능 여부]
-    E[제외 장소 제거]
-    F[추천 후보]
-    G[경로 계산]
-
-    A --> B --> C --> D --> E --> F --> G
-```
-
-장소 후보가 줄어들면 장소 간 이동시간을 비교해야 하는 조합도 함께 줄어든다.
-
----
-
-## 6. 외부 API 병렬 처리
-
-서로 의존하지 않는 장소 정보나 이동 정보 조회를 모두 순차 처리하면 각 API의 응답시간이 누적된다.
-
-따라서 독립적인 요청은 제한된 동시성으로 병렬 처리한다.
-
-단, 외부 API의 Rate Limit을 초과하지 않도록 요청량을 제한한다.
-
----
-
-## 7. 캐시 적용
-
-동일한 데이터가 반복적으로 필요한 경우 캐시를 적용한다.
-
-### 캐시 후보
-
-- 장소 기본 정보
-- 위치 정보
-- 카테고리
-- 반복적으로 조회되는 이동정보
-
-다만 완성된 여행 일정 전체를 장기간 캐시하는 방식은 우선 적용하지 않는다.
-
-여행 조건이나 장소 정보가 변경됐을 때 오래된 일정이 그대로 반환될 가능성이 있기 때문이다.
-
----
-
-## 8. 생성형 AI의 역할 제한
-
-생성형 AI가 실제 존재하지 않는 장소를 자유롭게 생성하는 방식은 사용하지 않는다.
-
-```mermaid
-flowchart LR
-    DATA[외부 장소 데이터]
-    FILTER[검증된 장소 후보]
-    ROUTE[경로 계산]
-    LLM[생성형 AI]
-    RESULT[추천 설명 및 최종 결과]
-
-    DATA --> FILTER
-    FILTER --> ROUTE
-    ROUTE --> LLM
-    LLM --> RESULT
-```
-
-생성형 AI는 **검증된 장소 후보를 기반으로 추천 이유와 설명을 생성하는 역할**에 집중한다.
-
----
-
-## 9. V2 동행자 추천 최적화
-
-AI에서 모든 사용자를 비교하지 않는다.
-
-```mermaid
-flowchart TD
-    A[전체 사용자]
-    B[매칭 동의]
-    C[차단 사용자 제거]
-    D[여행 기간]
-    E[목적지]
-    F[후보 집합]
-    G[AI 랭킹]
-    H[상위 후보]
-
-    A --> B --> C --> D --> E --> F --> G --> H
-```
-
-동의 여부, 차단 여부 등 서비스 정책은 Spring Boot에서 먼저 적용하고 AI는 실제 추천이 필요한 후보만 비교한다.
-
----
-
-## 10. 영상 작업 분리
-
-영상 생성은 여행 일정 추천보다 더 많은 연산 자원을 사용할 가능성이 높다.
-
-영상 생성량이 많아졌을 때 여행 추천 기능까지 느려지지 않도록 Worker를 분리한다.
-
-```mermaid
-flowchart TD
-    API[FastAPI]
-    Q[Job Queue]
-    RW[Recommendation Worker]
-    VW[Video Worker]
-
-    API --> Q
-    Q --> RW
-    Q --> VW
-```
-
----
-
-## 11. 최적화 검증 기준
-
-다음 수치는 실제 결과가 아니라 최적화 실험 시 사용할 초기 목표다.
-
-| 실험 | 목표 | 함께 확인할 내용 |
-|---|---|---|
-| 장소 후보 축소 | 경로 생성 p95 20% 이상 감소 | 필수 장소 누락 여부 |
-| 이동정보 캐시 | 외부 호출 수 40% 이상 감소 | 오래된 정보 사용 여부 |
-| 구조화 출력 | 모델 처리시간 감소 | 응답 형식 오류 여부 |
-| 매칭 사전 필터 | 전체 비교 대비 처리시간 감소 | 비동의·차단 후보 노출 여부 |
-| 영상 Worker 분리 | 영상 작업 중 경로 추천 성능 유지 | 영상 작업 실패율 |
-
-실제 기준선을 측정한 이후 목표값은 조정한다.
-
----
-
-## 12. 최적화 적용 순서
-
-```mermaid
-flowchart TD
-    A[Trace 추가]
-    B[실제 병목 측정]
-    C[장소 후보 축소]
-    D[외부 API 요청 최적화]
-    E[캐시 적용]
-    F[모델 출력 최적화]
-    G[부하 테스트]
-
-    A --> B --> C --> D --> E --> F --> G
-```
-
-측정하지 않은 상태에서 복잡한 최적화를 먼저 적용하지 않는다.
-
----
-
-## 13. 모델 추론 성능 최적화 검토 요청
-
-실제 장소·교통 제공자를 연결한 후 먼저 기준선을 측정한다.
-
-이후
-
-**장소 후보 축소 → 외부 API 호출 최적화 → 캐시 → 모델 출력 최적화**
-
-순으로 개선하고자 한다.
-
-모델 자체를 무조건 변경하기보다 서비스 전체 과정에서 불필요한 작업을 줄여 사용자가 체감하는 생성시간을 먼저 개선한다.
-
----
-
-# 단계 3: 서비스 아키텍처 모듈화
-
-## 1. 왜 나누는가
-
-어디고에는 일반 서비스 기능과 AI 기능이 함께 존재한다.
-
-### 일반 서비스 기능
-
-- 회원가입 / 로그인
-- 여행 저장
-- 여행 수정
-- 사용자 관리
-- 매칭 수락 / 거절
-- 채팅
-- 알림
-
-### AI 기능
-
-- 여행 일정 추천
-- 음악 추천
-- 동행자 후보 추천
-- 체크리스트 생성
-- 여행 영상 생성
-
-모든 기능을 하나의 서버에 구현하면 AI 모델이나 외부 데이터 제공자를 변경할 때 일반 서비스 코드까지 영향을 받을 수 있다.
-
-따라서 Spring Boot와 FastAPI의 역할을 분리한다.
-
-다만 프로젝트 초기부터 여러 개의 AI 마이크로서비스로 과도하게 나누지 않고 **FastAPI 하나를 기본 배포 단위로 사용하면서 내부 모듈과 Worker를 분리**한다.
-
----
-
-## 2. 전체 아키텍처
-
-```mermaid
-flowchart LR
-    FE[React]
-    BE[Spring Boot]
-    DB[(Service DB)]
-
-    AI[FastAPI AI API]
-    Q[Job Queue]
-
-    RW[Recommendation Worker]
-    MW[Matching Worker]
-    VW[Video Worker]
-
-    PLACE[Place Provider]
-    TRANSIT[Transit Provider]
-    MUSIC[Music Provider]
-
-    FE --> BE
-    BE --> DB
-
-    BE -->|AI API| AI
-
-    AI --> Q
-
-    Q --> RW
-    Q --> MW
-    Q --> VW
-
-    RW --> PLACE
-    RW --> TRANSIT
-    RW --> MUSIC
-
-    AI -->|작업 상태·결과| BE
-```
-
----
-
-## 3. 역할 분리
-
-| 영역 | 담당 | 이유 |
-|---|---|---|
-| 회원가입 / 로그인 | Spring Boot | 사용자 계정 관리 |
-| 여행 생성 및 저장 | Spring Boot | 서비스 데이터 원본 관리 |
-| 매칭 동의 / 차단 / 수락 | Spring Boot | 서비스 안전 정책 |
-| 채팅방 / 메시지 | Spring Boot | 일반 서비스 기능 |
-| 여행 일정 추천 | FastAPI | 추천 로직 분리 |
-| 음악 추천 | FastAPI | AI 추천 기능 |
-| 동행자 후보 랭킹 | FastAPI | 취향 기반 추천 |
-| 체크리스트 생성 | FastAPI | AI 생성 기능 |
-| 여행 영상 생성 | FastAPI / Video Worker | 장시간 AI 작업 |
-| 장소·교통·음악 Provider 연결 | AI 영역 | 제공자 변경 영향 최소화 |
-
----
-
-## 4. 데이터 소유권
-
-서비스 데이터의 원본은 Spring Boot에서 관리한다.
-
-```mermaid
-flowchart LR
-    AI[FastAPI]
-    BE[Spring Boot]
-    DB[(Service DB)]
-
-    AI -->|AI 결과| BE
-    BE -->|검증 후 저장| DB
-```
-
-FastAPI가 여행 테이블이나 사용자 테이블을 직접 수정하지 않는다.
-
-AI 결과가 반환되면 Spring Boot가 결과를 확인하고 서비스 DB에 저장한다.
-
-이를 통해 AI 서버의 장애나 변경이 서비스 데이터 원본에 직접 영향을 주지 않도록 한다.
-
----
-
-## 5. 외부 데이터 Provider 분리
-
-여행 추천에는 장소, 교통, 음악 등 외부 데이터가 필요하다.
-
-Spring Boot가 각각의 외부 API 구조를 직접 알도록 만들지 않고 AI 서버 내부에서 Provider 영역을 분리한다.
-
-```mermaid
-flowchart TD
-    ROUTE[Route Recommendation]
-    INTERFACE[Place Provider]
-    KAKAO[Kakao Adapter]
-    OTHER[Other Provider Adapter]
-
-    ROUTE --> INTERFACE
-    INTERFACE --> KAKAO
-    INTERFACE -. 제공자 변경 .-> OTHER
-```
-
-예를 들어 장소 데이터 제공자가 변경되더라도 Spring Boot가 호출하는 AI API의 Request / Response 계약은 최대한 유지한다.
-
----
-
-## 6. 동기 / 비동기 처리 기준
-
-모든 AI 기능을 동일하게 처리하지 않는다.
-
-| 기능 | 처리 방식 | 이유 |
-|---|---|---|
-| 여행 일정 추천 | 비동기 | 장소·교통·경로 계산 필요 |
-| 음악 추천 | 동기 | 상대적으로 처리시간이 짧음 |
-| 동행자 추천 | 비동기 | 후보 검색 및 랭킹 필요 |
-| 체크리스트 | 동기 | 짧은 구조화 결과 |
-| 여행 영상 | 비동기 | 렌더링 시간이 길고 자원 사용량이 큼 |
-
-장시간 작업에서는 공통적인 작업 상태 관리 방식을 재사용한다.
-
----
-
-## 7. V1 전체 처리 구조
-
-```mermaid
-sequenceDiagram
-    actor U as 사용자
-    participant FE as React
-    participant BE as Spring Boot
-    participant AI as FastAPI
-    participant W as Recommendation Worker
-    participant DB as Service DB
-
-    U->>FE: 여행 조건 입력
-    FE->>BE: 일정 생성 요청
-    BE->>AI: AI 일정 생성 요청
-
-    AI->>W: 생성 작업 전달
-    AI-->>BE: 작업 ID 반환
-    BE-->>FE: 생성 중 상태
-
-    W->>W: 여행 일정 생성
-
-    BE->>AI: 작업 상태 조회
-    AI-->>BE: 완료 결과
-
-    BE->>DB: 여행 일정 저장
-    BE-->>FE: 일정 생성 완료
-```
-
----
-
-## 8. Worker 분리
-
-초기에는 하나의 FastAPI 서비스를 운영하되 작업 특성에 따라 Worker를 분리한다.
-
-```mermaid
-flowchart TD
-    AI[FastAPI]
-    Q[Job Queue]
-
-    ROUTE[Route Worker]
-    MATCH[Matching Worker]
-    VIDEO[Video Worker]
-
-    AI --> Q
-    Q --> ROUTE
-    Q --> MATCH
-    Q --> VIDEO
-```
-
-특히 영상 렌더링은 추천 작업보다 처리시간과 자원 사용량이 크기 때문에 별도 Worker로 분리할 수 있도록 설계한다.
-
----
-
-## 9. 사진 및 영상 데이터
-
-영상 생성을 위해 대용량 사진을 일반 JSON Request에 직접 포함하는 방식은 사용하지 않는다.
-
-```mermaid
-flowchart LR
-    PHOTO[사용자 사진]
-    STORAGE[Object Storage]
-    ASSET[사진 Asset 정보]
-    AI[Video Worker]
-    RESULT[생성 영상]
-
-    PHOTO --> STORAGE
-    STORAGE --> ASSET
-    ASSET --> AI
-    AI --> RESULT
-```
-
-사진 저장과 AI 영상 작업을 분리함으로써 일반 API 요청에 대용량 데이터를 직접 포함하는 문제를 줄인다.
-
----
-
-## 10. 모델 및 파이프라인 버전 관리
-
-AI 결과가 어떤 모델과 추천 로직에서 만들어졌는지 확인할 수 있도록 모델 및 파이프라인 버전을 관리한다.
-
-예를 들어 다음과 같은 정보를 결과 또는 작업 기록에 남길 수 있다.
+일정 생성은 중복 클릭이나 네트워크 재시도로 같은 작업이 여러 번 생성되는 것을 막기 위해 `Idempotency-Key`를 사용한다.
 
 ```json
 {
-  "model_version": "audigo-route-1.0.0",
-  "pipeline_version": "route-pipeline-1.0.0"
+  "trip": {
+    "title": "부산 바다 여행",
+    "destination": {
+      "provider_place_id": "city_busan",
+      "name": "부산"
+    },
+    "start_date": "2026-10-10",
+    "end_date": "2026-10-11",
+    "daily_start_time": "10:00:00",
+    "daily_end_time": "20:00:00",
+    "travelers": 2,
+    "companion_type": "FRIENDS"
+  },
+  "preferences": {
+    "themes": ["자연", "미식", "SNS"],
+    "pace": "BALANCED",
+    "transport_modes": ["PUBLIC_TRANSIT"],
+    "budget_min_krw": 300000,
+    "budget_max_krw": 800000,
+    "distance_preference": 0.35,
+    "cuisine_types": ["한식"],
+    "additional_prompt": "바다를 우선해 주세요."
+  },
+  "constraints": {
+    "must_visit_place_ids": ["place_haeundae"],
+    "excluded_place_ids": []
+  }
 }
 ```
 
-이를 통해 AI 추천 결과에 문제가 발생했을 때 어느 버전에서 생성된 결과인지 추적할 수 있다.
+접수 응답은 다음과 같다.
+
+```json
+{
+  "job_id": "job_route_ab12cd34",
+  "job_type": "ITINERARY_GENERATION",
+  "status": "QUEUED",
+  "status_url": "/api/ai/v1/jobs/job_route_ab12cd34"
+}
+```
+
+Spring Boot는 `status_url`로 작업 상태를 조회한다. 성공 결과의 `days[].date`, `stops[].order`, 장소 정보, `arrival_at`, `departure_at`을 DB 저장 형식으로 변환한다.
+
+## V1 음악 추천 요청
+
+음악 추천은 여행지·계절·분위기와 선호 장르를 받아 한 곡을 반환한다.
+
+```json
+{
+  "trip_context": {
+    "destination": "부산",
+    "season": "AUTUMN",
+    "mood_tags": ["청량한", "드라이브"]
+  },
+  "music_preferences": {
+    "genres": ["INDIE", "POP"],
+    "excluded_track_ids": []
+  }
+}
+```
+
+## V2·V3 주요 필드
+
+| 기능 | 주요 입력 | 주요 출력 |
+|---|---|---|
+| 동행자 추천 | `matching_request_id`, `travel_plan_id`, 요청자 조건, 후보 목록 | `job_id`, 추천 후보와 이유 |
+| 체크리스트 | `travel_plan_id`, 목적지·기간·인원·테마 | `title`, `content`, `is_completed`, `is_checked`, `sort_order` |
+| 여행 영상 | `travel_plan_id`, `title`, `media_urls`, 스타일·음악·길이 | `job_id`, 완료 후 영상·썸네일 URL |
+
+FastAPI는 서비스 DB를 직접 조회하지 않는다. V2에서는 Spring Boot가 매칭 동의 여부와 차단 사용자를 먼저 확인한 뒤 추천 가능한 후보만 전달한다.
+
+## API와 ERD 연결
+
+| API 데이터 | ERD 저장 위치 | 처리 방식 |
+|---|---|---|
+| `job_id` | `ai_generation_jobs.external_job_id` | FastAPI의 문자열 작업 ID 저장 |
+| 작업 상태·오류 | `status`, `error_code`, `error_message` | 조회 결과 갱신 |
+| 결과 버전 | `model_version`, `pipeline_version` | 결과 추적용으로 저장 |
+| 여행과 작업 연결 | `ai_generation_jobs.travel_plan_id` | Spring Boot가 내부에서 연결 |
+| 일정 날짜·장소·시간 | `itinerary_days`, `itinerary_items`, `places` | API 결과를 테이블별로 나눠 저장 |
+| 장소 정보 | `provider_place_id`, `name`, `latitude`, `longitude` | 추천 결과와 지도 표시 정보 저장 |
+| 체크리스트 | `checklists`, `checklist_items` | 제목과 항목, `sort_order` 저장 |
+| 동행자 추천 요청 | `matching_requests.travel_plan_id` | 어떤 여행의 매칭인지 연결 |
+| 영상 결과 | `travel_videos` | `title`, `video_url`, `thumbnail_url`, `status` 저장 |
+
+여행 속도 값은 API와 ERD 모두 `RELAXED`, `BALANCED`, `DENSE`를 사용한다. `distance_preference`는 `0~1`의 소수를 저장한다.
+
+현재 추가 결정이 필요한 부분은 다음 세 가지다.
+
+- API는 `transport_modes`를 최대 3개까지 받지만 현재 ERD는 대표 이동수단 1개만 저장한다.
+- 음악 추천 결과를 서비스 DB에 보관할지는 아직 정하지 않았다.
+- 영상 제작에 사용한 원본 미디어의 별도 저장 테이블은 아직 정하지 않았다.
+
+## 오류 처리
+
+| 상황 | 응답 | 처리 |
+|---|---|---|
+| 잘못된 입력 | `400 INVALID_REQUEST` | 입력값 수정 안내 |
+| 같은 멱등 키에 다른 본문 사용 | `409 IDEMPOTENCY_CONFLICT` | 새 키로 다시 요청 |
+| 지원하지 않는 여행지·장소 | `422` | 지원 범위 안내 |
+| 없는 작업 조회 | `404 JOB_NOT_FOUND` | 저장된 작업 ID 확인 |
+| 생성 실패 | `FAILED` | 실패 사유 저장 후 재시도 제공 |
+
+## 현재 구현과 테스트
+
+V1은 외부 모델 도입 전 연동 흐름을 확인하기 위한 고정 장소·음악 카탈로그 기반의 규칙·점수 방식이다.
+
+- 일정 생성 `202 → SUCCEEDED`
+- 부산 1박 2일 기준 2일·6개 장소와 좌표 반환
+- 동일한 `Idempotency-Key` 요청에 같은 `job_id` 반환
+- 날짜·예산·미지원 여행지·없는 작업 ID 오류 처리
+- 음악 추천 정상 응답
+- 자동 테스트 12건 통과
+
+## 모델 선택 기준
+
+외부 소형 LLM을 도입할 경우 후보 모델을 같은 테스트셋으로 비교한다.
+
+- 한국어 추천 품질
+- JSON 스키마 준수율
+- p95 응답시간
+- 요청당 비용
+
+Gemini Flash 계열 등은 후보일 뿐 아직 최종 선택하지 않았다. 로컬 모델은 GPU 비용과 운영 부담 때문에 현재 단계에서는 보류한다.
 
 ---
 
-## 11. 이 구조의 장점
+# 단계 2. 모델 추론 성능 최적화
 
-### AI 모델 변경
+## 왜 필요한가
 
-```mermaid
-flowchart LR
-    BE[Spring Boot]
-    AI[FastAPI]
-    OLD[기존 모델]
-    NEW[새 모델]
+여행 일정 생성 시간에는 장소 검색, 이동시간 확인, 경로 계산과 결과 검증이 모두 포함된다. 따라서 큰 모델을 먼저 도입하기보다 후보 수와 외부 호출을 줄이는 것이 우선이다.
 
-    BE --> AI
-    AI --> OLD
-    OLD -. 교체 .-> NEW
-```
+현재 목표는 실측 결과가 아니라 이후 성능을 판단하기 위한 초기 기준이다.
 
-FastAPI 내부 모델을 변경해도 Spring Boot와의 API 계약을 유지하면 풀스택 영역의 수정 범위를 줄일 수 있다.
+| 기능 | 초기 목표 | 함께 확인할 품질 |
+|---|---:|---|
+| V1 일정 생성 | 작업 완료 p95 15초 이하 | 필수 장소 누락 없음 |
+| V1 음악 추천 | API p95 2초 이하 | 응답 스키마 준수 |
+| V2 동행자 추천 | 작업 완료 p95 5초 이하 | 비동의·차단 후보 노출 0건 |
+| V3 체크리스트 | API p95 3초 이하 | 중복·무관 항목 비율 |
+| V3 30초 영상 | 작업 완료 p95 90초 이하 | 렌더링 성공률 |
 
----
+전체 시간은 `큐 대기 + 후보 검색 + 외부 조회 + 경로 계산 + 결과 생성 + 검증`으로 나눠 측정한다. 같은 입력과 같은 모델·파이프라인 버전을 사용해 p50·p95, 실패율, 외부 호출 수와 스키마 통과율을 비교한다.
 
-### 장소 데이터 제공자 변경
+개선 순서는 다음과 같다.
 
-```mermaid
-flowchart LR
-    BE[Spring Boot]
-    AI[FastAPI]
-    OLD[Kakao Provider]
-    NEW[Other Provider]
-
-    BE --> AI
-    AI --> OLD
-    OLD -. 교체 .-> NEW
-```
-
-외부 장소 제공자가 변경되더라도 Spring Boot가 사용하는 AI API 형식은 최대한 유지한다.
+1. 지역·취향·운영 조건으로 장소 후보 축소
+2. 독립적인 외부 조회 병렬 처리
+3. 반복되는 장소·이동 정보 캐시
+4. 구조화 출력과 추천 이유 길이 제한
+5. Spring Boot에서 매칭 후보 사전 필터
+6. 영상 작업량이 커지면 별도 Worker 분리
 
 ---
 
-### 영상 요청 증가
+# 단계 3. 서비스 아키텍처 모듈화
 
-```mermaid
-flowchart TD
-    Q[Job Queue]
-    ROUTE[Recommendation Worker]
-    VIDEO1[Video Worker]
-    VIDEO2[Video Worker]
+## 왜 나누는가
 
-    Q --> ROUTE
-    Q --> VIDEO1
-    Q --> VIDEO2
-```
+여행 저장·매칭·채팅과 AI 추천·생성은 변경 이유와 장애 특성이 다르다. 두 영역을 분리하면 AI 기능에 문제가 생겨도 로그인, 여행 조회와 채팅은 계속 제공할 수 있다.
 
-영상 생성량이 증가하면 Video Worker를 별도로 확장할 수 있도록 한다.
+초기부터 기능마다 서버를 만들면 운영 복잡도가 커지므로 현재는 FastAPI 하나를 유지한다. 처리시간과 자원 사용량이 큰 영상 작업은 사용량이 증가할 때 Queue와 Worker로 분리한다.
 
----
+## 동기·비동기 기준
 
-## 12. 최종 구조
+| 기능 | 방식 | 이유 |
+|---|---|---|
+| 여행 일정 | 비동기 | 외부 조회와 경로 계산 시간이 일정하지 않음 |
+| 음악 추천 | 동기 | 한 곡을 고르는 짧은 처리 |
+| 동행자 추천 | 비동기 | 후보 수에 따라 처리시간이 달라짐 |
+| 체크리스트 | 동기 | 짧은 구조화 목록 반환 |
+| 여행 영상 | 비동기 | 렌더링 시간이 길고 자원 사용량이 큼 |
 
-어디고의 초기 AI 구조는 완전한 마이크로서비스 분리를 목표로 하지 않는다.
+현재 참조 구현은 FastAPI `BackgroundTasks`와 메모리 작업 저장소를 사용한다. 여러 인스턴스를 사용하거나 작업량이 증가하면 외부 Queue, Worker와 영속 작업 저장소로 교체한다.
 
-현재 프로젝트 규모에서는 다음과 같은 구조를 우선 적용한다.
+## 데이터와 장애 처리
 
-```mermaid
-flowchart LR
-    FE[React]
-    BE[Spring Boot]
-    AI[FastAPI AI API]
-    Q[Job Queue]
-    REC[Recommendation Worker]
-    VIDEO[Video Worker]
+- 사용자·여행 원본과 AI 결과는 Spring Boot가 저장한다.
+- FastAPI에는 추천에 필요한 여행 조건과 후보 정보만 전달한다.
+- 비밀번호, 연락처와 전체 채팅 내용은 AI 요청에 포함하지 않는다.
+- Spring Boot는 연결 실패를 제한적으로 재시도하고 최종 실패 상태를 저장한다.
+- 긴 작업은 `job_id`로 상태를 관리해 요청 타임아웃을 피한다.
+- 영상 작업이 증가하면 별도 Worker로 분리해 일정·음악 추천 성능을 보호한다.
 
-    FE --> BE
-    BE --> AI
-    AI --> Q
-    Q --> REC
-    Q --> VIDEO
-```
+## 최종 결정
 
-먼저 **Spring Boot와 FastAPI 사이의 API 계약을 명확히 분리**한다.
-
-실제 사용량이 늘거나 특정 AI 작업이 병목이 되는 시점에 필요한 Worker부터 독립적으로 확장한다.
-
----
-
-## 13. 버전별 확장 방향
-
-```mermaid
-flowchart LR
-    V1["V1<br/>여행 일정 추천<br/>음악 추천"]
-    V2["V2<br/>동행자 추천"]
-    V3["V3<br/>체크리스트<br/>여행 영상"]
-
-    V1 --> V2 --> V3
-```
-
-V1에서 구축한 Spring Boot ↔ FastAPI 연동 구조와 작업 상태 관리 방식을 V2와 V3에서도 재사용한다.
-
-기능을 추가할 때마다 새로운 연동 방식을 만드는 것이 아니라 동일한 구조에서 필요한 AI 모듈을 추가하는 방향으로 확장한다.
-
----
-
-## 14. 서비스 아키텍처 모듈화 검토 요청
-
-어디고는 일반 서비스 기능과 AI 기능을 분리하여 다음 구조로 운영하고자 한다.
-
-```mermaid
-flowchart LR
-    FE[React]
-    BE[Spring Boot]
-    AI[FastAPI]
-    WORKER[AI Worker]
-
-    FE --> BE
-    BE --> AI
-    AI --> WORKER
-```
-
-Spring Boot는 서비스 데이터와 사용자 상태를 관리하고 FastAPI는 추천 및 생성 작업을 담당한다.
-
-초기에는 FastAPI를 하나의 배포 단위로 유지해 구조를 지나치게 복잡하게 만들지 않고, 여행 영상처럼 자원 사용량이 큰 기능부터 Worker를 분리할 수 있도록 설계한다.
-
-이를 통해 V1부터 V3까지 AI 기능을 단계적으로 추가하면서도 풀스택과 AI 간의 연동 규격을 일관되게 유지하고자 한다.
-
+V1에서는 Spring Boot와 FastAPI 사이의 API 계약과 데이터 경계를 먼저 고정한다. V2·V3는 같은 구조로 확장하되 실제 사용자 데이터, 비용과 성능을 확인한 뒤 모델과 Worker 구성을 결정한다.
