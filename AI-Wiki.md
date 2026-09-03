@@ -130,27 +130,6 @@ Spring Boot는 `status_url`로 작업 상태를 조회한다. 성공 결과의 `
 
 FastAPI는 서비스 DB를 직접 조회하지 않는다. V2에서는 Spring Boot가 매칭 동의 여부와 차단 사용자를 먼저 확인한 뒤 추천 가능한 후보만 전달한다.
 
-## API와 ERD 연결
-
-| API 데이터 | ERD 저장 위치 | 처리 방식 |
-|---|---|---|
-| `job_id` | `ai_generation_jobs.external_job_id` | FastAPI의 문자열 작업 ID 저장 |
-| 작업 상태·오류 | `status`, `error_code`, `error_message` | 조회 결과 갱신 |
-| 결과 버전 | `model_version`, `pipeline_version` | 결과 추적용으로 저장 |
-| 여행과 작업 연결 | `ai_generation_jobs.travel_plan_id` | Spring Boot가 내부에서 연결 |
-| 일정 날짜·장소·시간 | `itinerary_days`, `itinerary_items`, `places` | API 결과를 테이블별로 나눠 저장 |
-| 장소 정보 | `provider_place_id`, `name`, `latitude`, `longitude` | 추천 결과와 지도 표시 정보 저장 |
-| 체크리스트 | `checklists`, `checklist_items` | 제목과 항목, `sort_order` 저장 |
-| 동행자 추천 요청 | `matching_requests.travel_plan_id` | 어떤 여행의 매칭인지 연결 |
-| 영상 결과 | `travel_videos` | `title`, `video_url`, `thumbnail_url`, `status` 저장 |
-
-여행 속도 값은 API와 ERD 모두 `RELAXED`, `BALANCED`, `DENSE`를 사용한다. `distance_preference`는 `0~1`의 소수를 저장한다.
-
-현재 추가 결정이 필요한 부분은 다음 세 가지다.
-
-- API는 `transport_modes`를 최대 3개까지 받지만 현재 ERD는 대표 이동수단 1개만 저장한다.
-- 음악 추천 결과를 서비스 DB에 보관할지는 아직 정하지 않았다.
-- 영상 제작에 사용한 원본 미디어의 별도 저장 테이블은 아직 정하지 않았다.
 
 ## 오류 처리
 
