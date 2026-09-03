@@ -1,4 +1,4 @@
-# kakaocloud
+# AWS
 > 선정된 CSP에 대해 어떤 전략으로 배포할 지 정의한다.
 ## VPC
 ## IAM
