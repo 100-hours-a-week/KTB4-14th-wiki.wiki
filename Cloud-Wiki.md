@@ -143,6 +143,9 @@ Peak Traffic은 전체 요청의 약 **60%가 하루 6시간의 주요 이용 �
 | 7 | 고정 공인 IP | 3개 | public subnet 배포 전제 |
 | 8 | API 아웃바운드 | 63GB/월 | 월 1,259만 요청 × 응답 평균 5KB |
 
+<details>
+토글
+</details>
 각 플랫폼별 예상 비용은 다음과 같다.
 
 | 항목 | AWS | GCP | Azure | 카카오 | 네이버 |
