@@ -12,9 +12,9 @@
 | AI | 별도 EC2 (Fast API) | 장기 작업과 Backend 장애 영향 분리 |
 | DB | 별도 EC2 (MySQL + Redis) | 현재 규모에서 관리형 서비스 대비 비용 절감 |
 | Queue | SQS | AI Job 유실 방지 및 재시도 |
-| Registry | Docker Hub | AWS 환경과 통합 및 이미지 관리 |
+| Registry | Docker Hub | 빠른 배포와 비용 절감 |
 | Web | S3+Cloudfront | 초기 구축 후 간단한 배포 파이프라인 구축 |
-| Monitoring | CloudWatch | 자체 모니터링 스택 구축 부담 완화 |
+| Monitoring | CloudWatch + Alarm | 자체 모니터링 스택 구축 부담 완화 및 효율적인 모니터링 |
 
 # Region
 - [한국 서빙 P50 기준](https://www.cloudping.co/)
@@ -31,15 +31,12 @@
 
 # VM
 ## 요약하기
-> Backend, AI Worker, DB의 워크로드와 장애 원인이 서로 다르기 때문에 각각 별도의 VM으로 구성하기로 결정했다.
->
-> V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때문에 다중 인스턴스는 고려 대상에서 제외하고 각 역할별 단일 VM으로 시작한다.
->
-> 각 서비스는 하나의 VM에 여러 서비스가 올라가기 때문에 자원 격리가 필요하고, 팀원이 관리하기 쉽도록 인스턴스와 컨테이너는 ECS로 관리한다.
+Backend, AI Worker, DB의 워크로드와 장애 원인이 서로 다르기 때문에 각각 별도의 VM으로 구성하기로 결정했다. <br>
+V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때문에 다중 인스턴스는 고려 대상에서 제외하고 각 역할별 단일 VM으로 시작한다. <br>
+각 서비스는 하나의 VM에 여러 서비스가 올라가기 때문에 자원 격리가 필요하고, 팀원이 관리하기 쉽도록 인스턴스와 컨테이너는 ECS로 관리한다.
 
 ## 서비스를 띄울 수 있는 방법
-> 자원 격리와 관리하기 쉬운 구조로 되어있다면 안정성을 높이고 운영 복잡도를 낮출 수 있기 때문에 컨테이너를 사용한다.
->
+> 자원 격리와 관리하기 쉬운 구조로 되어있다면 안정성을 높이고 운영 복잡도를 낮출 수 있기 때문에 컨테이너를 사용한다.<br>
 > Docker Compose 같이 통일된 구조로 관리할 수 있고, 자원 격리가 가능한 서비스를 선택하기로 했다.
 ### systemd
 - systemd 는 유닛 파일을 서비스별로 만들어서 병렬로 여러 백그라운드 서비스를 띄울 수 있지만 여러 서비스가 동시에 돌아갈 때 OOM 등의 문제를 방지할 수 없기 때문에 컨테이너를 이용하기로 했다.
@@ -82,7 +79,7 @@
 
 ### ECS
 - 형태 : EC2 위에서 EC2 내부에 있는 컨테이너를 관리한다.
-=- 장점 : 태스크 정의 기반 롤링 배포·헬스체크 자동 교체를 지원한다.
+- 장점 : 태스크 정의 기반 롤링 배포·헬스체크 자동 교체를 지원한다.
 - 단점 : AWS에만 존재해서 정의한 태스크를 다른 CSP에서 이용할 수 없다.
 
 ### EC2 vs ECS 비용 비교하기
@@ -101,37 +98,64 @@
 | 관리 대상 | 호스트 OS + Docker | 호스트 OS + Docker + Agent |
 | 컨테이너 무응답 대응 | X | O |
 
+- 현재 우리 서비스 상황은 VM을 분리해서 관리 지점이 많아졌다.
+- 안정성을 위해 모니터링을 진행하는 부분이 있지만 적은 팀원(2명)으로 모든 시간을 모니터링 하고 즉각적으로 수동 롤백을 하기에는 현실적으로 어렵다.
+- 만약 안정성을 지키지 못하면 목표했던 가용성 95%를 달성하지 못한다.
+- 위의 이유로 자동 롤백 기능이 필요한 상황이다.
+  - EC2를 이용한다면 별도의 스크립트를 추가로 작성해야되고, 스크립트 또한 관리 지점이 된다.
+  - ECS를 이용한다면 초기 구축 단계에서 시간이 걸릴 수 있으나 현재 우리에게 주어진 배포 기간(2주) 동안에는 해결할 수 있다.
+    - 가격도 동일하고, 관리 비용이 적게 드는 것이 중요하기 때문에 ECS를 도입하지 않을 이유가 없다.
+
 - public subnet에 배포하기 때문에 보안성 이슈에서 SSH 보안그룹을 열지 않아도 되는 ECS on EC2가 더 유리하다.
 - 전체 VM 인프라 구성의 난이도를 봤을 때 ECS는 초기가 어렵다면, EC2는 중기에 어려워 구축 난이도는 비슷하다.
   - 결정 사항 중 로그 수집에 대한 부분이 있는데, ECS를 사용하면 별도의 CloudWatch Agent를 설치하지 않아도 되며 awslogs 설정 한 줄만 추가하면 된다.
   - EC2를 사용하면 비밀값 등록을 별도로 해주어야 하는데, ECS는 한번에 관리할 수 있다.
 - 비용과 구축 난이도, 운영 복잡도를 고려했을 때 ECS를 쓰는 게 상황에 적합하다.
 
-
-
-
-
-
-
-
 ## 각 VM의 스펙
 > 해당 부분은 [[CSP 결정하기의 2. VM별 필요 자원 산정|CSP-결정하기#2-VM별-필요-자원-산정]]에서 계산했던 필요 자원을 베이스로 정리한다.
+<details>
+<summary>해당 내용 확인하기</summary>
+- RPS가 적기 때문에 CPU는 어디서도 병목이 아니다. 백엔드·AI는 아예 계산에서 제외했고, DB조차 정상 부하가 1코어의 0.1%다. 세 VM 모두 사이징을 결정한 것은 메모리와 운영 작업이다.
+- 세 인스턴스의 장애 타입이 다르기 때문에 장애 격리를 위해서 분리했다.
+- Agent가 이 산정에 빠져 있다. ECS on EC2를 채택했으므로 각 VM의 MEM에 ECS Agent 약 0.12GB + CloudWatch Agent 약 0.07GB = 0.19 가 추가된다.
+
+**백엔드**
+
+- CPU는 RPS가 적어 계산에서 제외한다.
+- MEM은 JVM heap, Spring boot runtime, 스레드 스택, Direct Buffer(카카오맵), nginx, OS, Docker를 고려해 1.48 GB가 필요하다고 도출했다.
+
+**AI**
+
+- CPU는 RPS가 적어 계산에서 제외한다.
+- MEM은 Python runtime, 슬롯 버퍼, 단편화, 저장 워커 컨테이너, OS, Docker 를 고려해 1.36 GB가 필요하다고 도출했다.
+
+**DB**
+
+- CPU는 MySQL에서 평상시 API 호출에서 0.09, 백업 시 1 / Redis에서 설정되는 1 을 합산해 vCPU 2가 필요하다고 도출했다.
+- MEM은 버퍼 풀, Redis maxmemory, OS, Docker를 고려해 1.80 GB가 필요하다고 도출했다.
+
+**최종 스택**
+- 백엔드, AI는 Agent를 도입해도 메모리 여유가 있어서 서비스 운영 시 여유분이 고려된다. -> small
+- DB는 Agent를 도입하면 메모리가 거의 한계로 다다르기 때문에 느려질 수 있다. -> medium
+
+</details>
 
 ### 인스턴스 공통사항
 
 | 항목 | 값 | 근거 |
 |---|---|---|
-| **Instance Type** | `t4g.medium` (2 vCPU / 4GB) | 전 구간 I/O 대기형 → 버스터블 적합. x86(`t3`) 대비 **20% 저렴** |
-| **Architecture** | `arm64` | 3대 기준 월 $22.77 절감 |
-| **AMI** | ECS-optimized Amazon Linux 2023 **arm64** | Docker + ECS Agent 사전 설치 |
-| **Launch Type** | ECS on EC2 | 컨트롤 플레인 $0, 별도 마스터 인스턴스 불필요 |
-| **Network Mode** | `awsvpc` | **Task 단위 보안그룹** 부여 가능 |
-| **AZ** | `ap-northeast-2a` (3대 동일) | AZ 간 전송료 회피. 어차피 AZ 이중화 미적용 |
-| **Subnet** | Public Subnet | NAT·Bastion 비용 회피 |
+| Instance Type | `t4g` | 전 구간 I/O 대기형 → 버스터블 적합, 비용 절감 |
+| Architecture | `arm64` | 3대 기준 월 $22.77 절감 |
+| AMI | ECS-optimized Amazon Linux 2023 arm64 | Docker + ECS Agent 사전 설치 |
+| Launch Type | ECS on EC2 | 운영 복잡도 감소 |
+| Network Mode | `awsvpc` | Task 단위 보안그룹 부여 가능 |
+| AZ | `ap-northeast-2a` | AZ 이중화 미적용 |
+| Subnet | Public Subnet | NAT·Bastion 비용 삭제 |
 
+> 인스턴스 별 컨테이너 제한 사항을 정의한다.
 ### BACKEND
-- Nginx, Spring Boot 컨테이너와 ECS Agent를 고려해 최종적으로 t4g.medium을 이용한다.
-
+- Nginx, Spring Boot 컨테이너와 ECS Agent를 고려해 최종적으로 t4g.small을 이용한다.
 **Nginx**
 
 **Spring Boot**
@@ -140,7 +164,6 @@
 
 ### DB
 - MySQL, Redis 컨테이너와 ECS Agent를 고려해 최종적으로 t4g.medium을 이용한다.
-
 **MySQL**
 
 **Redis**
@@ -148,8 +171,7 @@
 **ECS Agent**
 
 ### AI
-- Fast API 컨테이너와 ECS Agent를 고려해 최종적으로 t4g.medium을 이용한다.
-
+- Fast API 컨테이너와 ECS Agent를 고려해 최종적으로 t4g.small을 이용한다.
 **Fast API**
 
 **ECS Agent**
