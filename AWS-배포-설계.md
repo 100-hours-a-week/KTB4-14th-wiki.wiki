@@ -447,18 +447,158 @@ redis          512 shares  →  25%  = 0.5 vCPU     ← 필요량 0.001 vCPU
 
 ## 5-3-4. AI
 
+- FastAPI, AI Worker 컨테이너와 ECS Agent를 고려해 최종적으로 `t4g.small`을 이용한다.
+
+**자원 상한**
+
+| 컨테이너 | `cpu` | `memoryReservation` | `memory` | 비율 |
+|---|---:|---:|---:|---|
+| `fastapi` | 1,024 | 480 MiB | 640 MiB | CPU 2 |
+| `ai-worker` | 512 | 384 MiB | 512 MiB | CPU 1 |
+| Task 합계 | 1,536 | 864 MiB | 1,152 MiB | |
+| 인스턴스 여유 | 512 | | 278 MiB | CPU 25% / MEM 19% |
+
+- CPU는 경쟁 시 배분 비율로서 FastAPI : Worker = 2 : 1 이다.
+
+<details>
+<summary>CPU 배분의 근거</summary>
+
+- GIL 때문에 Python 프로세스는 1코어만 쓴다. FastAPI에 1,024 shares(= 1 vCPU 상당) 이상은 낭비다.
+- Worker 512는 S3 read → DB INSERT만 하므로 CPU 소모가 미미하다. 다만 큐 폴링이 멈추면 작업이 적체되므로 굶지 않을 만큼은 확보한다.
+- 인스턴스 여유 512는 다른 VM과 달리 필수가 아니다. 백엔드는 마이그레이션 Task, DB는 백업 Task를 위해 남겼지만 AI에는 예정된 일회성 Task가 없다. DLQ 재처리 Task를 나중에 돌릴 경우를 위한 여유로 남긴다.
+- CPU 하드 캡은 컨테이너 단위로 걸 수 없다. `cpu`는 상대 가중치이므로 여유가 있으면 초과 사용하며, 이는 의도한 동작이다.
+
+</details>
+
+<details>
+<summary>구체적인 MEM 계산과 필요한 설정</summary>
+
+**Fast API MEM 계산**
+
+| 항목 | 크기 | 대응 옵션 |
+|---|---:|---|
+| Python 런타임 RSS | 307 MiB | — |
+| 슬롯 버퍼 (3 × 1MB) | 3 MiB | `MAX_CONCURRENT_JOBS=3` |
+| 단편화 ×1.5 (glibc arena 미반환) | 155 MiB | `MALLOC_ARENA_MAX=2` |
+| 실사용 추정 | 465 MiB | |
+| 여유 (스파이크 흡수) | 175 MiB | |
+
+**계산에 맞추기 위해 필요한 설정**
+
+| 옵션 | 근거 |
+|---|---|
+| `memory = 640` (하드 리밋) | **Python에는 JVM의 `-Xmx`에 해당하는 옵션이 없다.** 프로세스가 스스로를 제한할 수단이 없으므로 컨테이너 하드 리밋이 유일한 방어선이며, 초과 시 경고 없이 OOM Kill된다 |
+| `MALLOC_ARENA_MAX=2` | glibc는 스레드마다 malloc arena를 만들고 해제한 메모리를 OS에 반환하지 않아 RSS가 계속 늘어난다. 2로 제한하면 **단편화 계수 ×1.5를 실측에서 낮출 수 있다** |
+| `MAX_CONCURRENT_JOBS=3` | 슬롯 버퍼 3 MiB의 근거. 슬롯당 약 1MB(프롬프트 12KB + 응답 버퍼 8KB + Python 객체 오버헤드) |
+| `PYTHONDONTWRITEBYTECODE=1` | `.pyc` 생성을 막는다. 컨테이너는 매번 새로 생성되므로 캐시가 재사용되지 않고 디스크만 차지한다 |
+
+**fastapi 추가 설정**
+
+| 옵션 | 근거 |
+|---|---|
+| `ulimits nofile 65535` | 슬롯 수 = 아웃바운드 소켓 수다. **CPU·메모리에 여유가 있어도 슬롯이 FD 고갈로 직렬화**되어 처리량이 붕괴한다 |
+| `linuxParameters.initProcessEnabled: true` | uvicorn이 자식 프로세스를 만들 때 좀비가 남는다. PID 1이 신호를 전달하지 않으면 **SIGTERM이 워커에 도달하지 않아 종료 처리가 무력화된다** |
+| `PYTHONUNBUFFERED=1` | 미설정 시 stdout이 버퍼링되어 `awslogs` 수집이 지연되고, **크래시 시 마지막 로그가 유실된다.** 장애 원인 파악이 불가능해지는 지점이다 |
+| healthCheck `startPeriod = 60` | Python 기동은 Spring보다 빠르다. 다만 SDK 초기화 시간을 고려해 60초를 둔다 |
+| healthCheck `curl -f http://localhost:8000/health` | **외부 LLM API 상태를 포함하지 않는다.** 제공사 장애가 곧 Task 무한 교체가 되고, 큐에 쌓인 정상 처리 가능한 작업까지 멈춘다 |
+| `essential: true` | FastAPI가 죽으면 Task를 교체한다 |
+
+**ai-worker MEM 계산**
+
+| 항목 | 크기 | 대응 옵션 |
+|---|---:|---|
+| Python 런타임 RSS | 307 MiB | — |
+| 단편화 ×1.5 | 154 MiB | `MALLOC_ARENA_MAX=2` |
+| 실사용 추정 | 461 MiB | |
+| 여유 (스파이크 흡수) | 51 MiB | |
+
+**계산에 맞추기 위해 필요한 설정**
+
+| 옵션 | 근거 |
+|---|---|
+| `memory = 512` (하드 리밋) | fastapi와 동일하게 컨테이너 리밋이 유일한 방어선이다 |
+| `MALLOC_ARENA_MAX=2` | 동일 |
+| `PYTHONDONTWRITEBYTECODE=1` | 동일 |
+
+<details>
+<summary>Python 메모리 관리가 JVM과 다른 점</summary>
+
+| | JVM (spring-boot) | Python (fastapi / ai-worker) |
+|---|---|---|
+| 프로세스 내부 상한 | `-Xmx`로 heap 상한 지정 | 없음 |
+| 상한 초과 시 | `OutOfMemoryError` → `ExitOnOutOfMemoryError`로 정상 종료 | 컨테이너 리밋에서 SIGKILL — 로그도 남지 않음 |
+| 메모리 반환 | GC가 heap을 정리 | 참조 카운팅으로 해제하되, glibc가 OS에 반환하지 않아 RSS는 줄지 않음 |
+
+→ Python 컨테이너는 "옵션으로 맞추는" 것이 거의 불가능하고, `MALLOC_ARENA_MAX`로 증가 폭을 억제하고 하드 리밋 + 알람으로 감시하는 방식이 된다. 따라서 모니터링을 통해 메모리 사용률 80% 알림 설정이 필수이다.
+
+</details>
+
+**ai-worker 추가 설정**
+
+| 옵션 | 근거 |
+|---|---|
+| `stopTimeout = 120`<br>`ECS_CONTAINER_STOP_TIMEOUT=120s` | ECS 종료 대기는 최대 120초인데 AI 작업은 240초다. **완료 대기가 구조적으로 불가능하므로 정리 시간만 확보**하고, 진행 중 작업은 큐 재처리에 맡긴다 |
+| SQS **Visibility Timeout = 120초** | 짧으면 처리 중 메시지가 재출현해 **LLM을 두 번 호출한다(비용 2배).** 400초로 길게 고정하면 워커 사망 시 재출현까지 그만큼 기다린다. 초기값을 짧게 두고 앱이 연장하는 방식을 전제한다 |
+| SQS `maxReceiveCount = 3` + **DLQ 메시지 알람** | 알람이 없으면 DLQ가 있어도 실패를 인지하지 못한다. **"이미 돈 낸 결과물이 사용자에게 도달하지 못했다"는 신호를 놓친다** |
+| SQS Long Polling `WaitTimeSeconds = 20` | 짧은 폴링은 요청 수 과금이 폭증한다 |
+| healthCheck 하트비트 파일 mtime 검사 | HTTP 서버가 아니라 엔드포인트가 없다. **이 수단이 없으면 워커에는 "무응답 감지"가 적용되지 않아 ECS 도입 이유의 절반이 사라진다** |
+| `PYTHONUNBUFFERED=1` | fastapi와 동일 |
+| `JOB_TIMEOUT_SECONDS=300` | LLM 호출 타임아웃. Visibility Timeout 설계의 기준값이 된다 |
+| `essential: true` | 워커가 죽으면 큐가 소비되지 않으므로 Task 교체가 맞다 |
+| 로그 | `awslogs` → `/ecs/audigo-ai` |
+
+</details>
+
 # 6. 보안그룹
 ### 6-0. 최종 결정
 - VM을 분리했고, public subnet을 사용하기로 결정했기 때문에 최소한의 보안성을 지키기 위해 보안 그룹을 단단하게 설정해야 한다.
+- 각 인스턴스별로 통신할 수 있는 범위를 제한했다. 내부 통신은 IP/CIDR 대신 보안그룹 참조(SG 참조)로 지정해 인스턴스가 늘거나 IP가 바뀌어도 룰을 수정하지 않도록 했다.
+- 아웃바운드는 별도로 제한하지 않았다.
+  - 보안적으로 봤을 때 1차 방어가 아닌, 인바운드로 침입되어 발생한 피해가 2차 피해로 이어지는 것을 막는 성격이므로 우선순위가 낮다.
+  - ECR 이미지 pull, SQS·CloudWatch API 호출 등 서비스 동작에 아웃바운드가 필수로 요구된다.
+  - 대상이 CDN 뒤에 있어 IP가 고정되지 않고, 보안그룹은 도메인 기반 룰을 지원하지 않아 제한 시 관리 비용만 커진다.
+- ECS를 이용해 관리하기 때문에 SSH에 대한 보안그룹은 필요없으나, 초기 구축 시 확인이 필요한 경우 사용하기 위해 별도의 보안그룹을 만들어 필요 시 접근할 수 있도록 설정했다.
 
-## 6-1. BACKEND
-- 
+## 6-1. SSH
+- 이름 : developer-ssh-SG
+- 평시에는 어떤 인스턴스에도 부착하지 않고, 초기 구축·장애 대응 시에만 부착 후 제거한다.
 
-## 6-2. DB
-- 
+| Type | Port | Source | 이유 |
+| -- | -- | -- | -- | 
+| SSH | 22 | 관리자 IP만 | 관리자가 초기 서버를 구축하기 위해서 |
 
-## 6-3. AI
-- 
+## 6-2. BACKEND
+- 이름 : backend-SG
+
+| Type | Port | Source | 이유 |
+| -- | -- | -- | -- |
+| HTTPS | 443 | 0.0.0.0/0 | 사용자에게 서빙하기 위해서 |
+
+## 6-3. DB
+- 이름 : DB-SG
+
+| Type | Port | Source | 이유 |
+| -- | -- | -- | -- |
+| 사용자 정의 TCP | 3306 | backend-SG | Spring Server가 데이터 저장을 할 수 있도록 |
+| 사용자 정의 TCP | 3306 | AI-SG | AI가 데이터 저장을 할 수 있도록 |
+
+
+## 6-4. AI
+- 이름 : AI-SG
+
+| Type | Port | Source | 이유 |
+| -- | -- | -- | -- |
+| 사용자 정의 TCP | 5000 | backend-SG | 백엔드 요청을 받기 위해서 |
+
+## 6-5. SQS
+- 별도의 보안그룹을 생성하지 않는다.
+- SQS는 VPC 내부 리소스가 아닌 리전 단위 관리형 서비스로, HTTPS API 호출로 동작한다. 따라서 인바운드 보안그룹 설정 대상이 아니고 아웃바운드 443만 필요하다.
+- 접근 제어는 보안그룹이 아닌 IAM 정책과 Queue Policy로 수행한다.
+
+| 대상 | 역할 | 필요 권한 |
+| -- | -- | -- |
+| Backend | Producer | sqs:SendMessage |
+| AI | Consumer | sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes |
 
 # 7. Queue
 
