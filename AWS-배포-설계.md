@@ -142,7 +142,7 @@ Root Account는 EC2 생성, VPC 구성, 배포, 모니터링 등의 일반적인
 
 # 4. VM
 
-## 4-0. 요약하기
+## 4-0. 최종 결정
 Backend, AI Worker, DB의 워크로드와 장애 원인이 서로 다르기 때문에 각각 별도의 VM으로 구성하기로 결정했다. <br>
 V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때문에 다중 인스턴스는 고려 대상에서 제외하고 각 역할별 단일 VM으로 시작한다. <br>
 각 서비스는 하나의 VM에 여러 서비스가 올라가기 때문에 자원 격리가 필요하고, 팀원이 관리하기 쉽도록 인스턴스와 컨테이너는 ECS로 관리한다.
@@ -270,7 +270,7 @@ V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때�
 > 해당 부분은 [[각 VM의 스펙|AWS-배포-설계#4-5. 각 VM의 스펙]]에서 계산했던 인스턴스 공통사항을 바탕으로 정리한다. <br>
 > 더불어 컨테이너에 설정해야하는 사항에 대해 서술한다.
 
-### 인스턴스별 Task 가용량
+## 4-6-1. 인스턴스별 Task 가용량
 
 | | `t4g.small` | `t4g.medium` |
 |---|---:|---:|
@@ -284,7 +284,7 @@ V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때�
 - 미설정(기본 0) 시 ECS가 등록 메모리 전부를 Task에 배정 가능하다고 판단해, ECS Agent와 Docker daemon이 죽고 인스턴스가 클러스터에서 이탈한다.
 - 컨테이너 `cpu` 합계가 2,048을 넘으면 Task가 배치되지 않고 `PENDING`에 머문다.
 
-### BACKEND
+## 4-6-2. BACKEND
 
 - Nginx, Spring Boot 컨테이너와 ECS Agent를 고려해 최종적으로 `t4g.small`을 이용한다.
 
@@ -358,7 +358,7 @@ SerialGC를 채택한다.
 
 </details>
 
-### DB
+## 4-6-3. DB
 
 - MySQL, Redis 컨테이너와 ECS Agent를 고려해 최종적으로 `t4g.medium`을 이용한다.
 
@@ -440,6 +440,8 @@ redis          512 shares  →  25%  = 0.5 vCPU     ← 필요량 0.001 vCPU
 | `essential = false`, `stopTimeout = 30`, `startPeriod = 10`, healthCheck = `redis-cli -a $REDIS_PASSWORD --no-auth-warning ping` | 헬스체크 설정 |
 
 </details>
+
+## 4-6-4. AI
 
 # 5. 보안그룹
 > VM을 분리했고, public subnet을 사용하기로 결정했기 때문에 최소한의 보안성을 지키기 위해 보안 그룹을 단단하게 설정해야 한다.
