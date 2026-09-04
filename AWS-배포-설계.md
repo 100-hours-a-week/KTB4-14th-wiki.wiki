@@ -27,7 +27,7 @@
 
 # 2. VPC
 
-### 최종 결정
+## 2-0. 최종 결정
 
 - **VPC 유형:** Custom VPC
 - **VPC Name:** `Audigo-VPC`
@@ -121,7 +121,7 @@ Route Table 자체에는 별도의 사용 요금이 없고 초기 설정 부담�
 
 AWS Resource 접근 권한은 **역할별 최소 권한 원칙**을 기준으로 설정한다.
 
-### 최종 결정
+## 3-0. 최종 결정
 
 - **팀원 계정**
   - CloudWatch 모니터링 지표 및 로그 조회 권한 부여
@@ -134,7 +134,7 @@ AWS Resource 접근 권한은 **역할별 최소 권한 원칙**을 기준으로
 - **인증**
   - 각 계정에 MFA 적용
 
-### 적용 이유
+## 3-1. 적용 이유
 
 - 팀원들이 장애 발생 시 서버 상태와 애플리케이션 로그를 직접 확인할 수 있도록 **CloudWatch 조회 권한을 제공한다.**
 다만 불필요한 인프라 변경을 방지하기 위해 담당 역할에 필요한 권한만 부여한다.
@@ -142,12 +142,12 @@ Root Account는 EC2 생성, VPC 구성, 배포, 모니터링 등의 일반적인
 
 # 4. VM
 
-## 4-1. 요약하기
+## 4-0. 요약하기
 Backend, AI Worker, DB의 워크로드와 장애 원인이 서로 다르기 때문에 각각 별도의 VM으로 구성하기로 결정했다. <br>
 V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때문에 다중 인스턴스는 고려 대상에서 제외하고 각 역할별 단일 VM으로 시작한다. <br>
 각 서비스는 하나의 VM에 여러 서비스가 올라가기 때문에 자원 격리가 필요하고, 팀원이 관리하기 쉽도록 인스턴스와 컨테이너는 ECS로 관리한다.
 
-## 4-2. 서비스를 띄울 수 있는 방법
+## 4-1. 서비스를 띄울 수 있는 방법
 > 자원 격리와 관리하기 쉬운 구조로 되어있다면 안정성을 높이고 운영 복잡도를 낮출 수 있기 때문에 컨테이너를 사용한다.<br>
 > Docker Compose 같이 통일된 구조로 관리할 수 있고, 자원 격리가 가능한 서비스를 선택하기로 했다.
 ### systemd
@@ -157,7 +157,7 @@ V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때�
 - 컨테이너를 이용할 수 있는 서비스로는 docker, Podman가 존재하는데 우리 팀의 상황을 고려해보았을 때 가장 익숙하게 사용할 수 있는 docker를 선택했다.
   - Podman이 데몬을 쓰지 않아 보안적으로 더 좋지만 현재 우리는 보안성을 어느정도 포기한 상태이다.
 
-## 4-3. 이미지 관리 : Registry 선택하기
+## 4-2. 이미지 관리 : Registry 선택하기
 > 코드 내부에 민감 사항이 없고 비용과 운영 복잡도를 고려했을 때 Docker Hub의 public Registry를 사용한다.
 
 - 사용할 수 있는 Registry는 Docker Hub와 ECR이 있다.
@@ -174,14 +174,14 @@ V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때�
 - 코드 내부에 민감한 정보를 저장하지 않기 때문에 public Registry를 사용해도 타격이 없다.
   - 비밀값은 이미지에 굽지 않고 ECS Task Definition의 `secrets`로 런타임에 주입한다.
 
-## 4-4. public vs private
+## 4-3. public vs private
 > 운영복잡도를 낮추기 위해서 보안성을 일부 감수하기 때문에 public 서브넷에 배치한다.
 
 - private로 할 경우
   - 이미지 pull/push, 외부 API 이용 등의 이유로 세가지 VM 모두 NAT와 Bastion이 필요한 상황이다.
   - 이는 비용과 운영복잡도를 높인다.
 
-## 4-5. 컨테이너 서비스 선택하기
+## 4-4. 컨테이너 서비스 선택하기
 > 컨테이너 서비스는 비용과 운영 복잡도를 고려한 결과 ECS를 이용하기로 했다.
 
 ### EC2
@@ -224,8 +224,9 @@ V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때�
   - EC2를 사용하면 비밀값 등록을 별도로 해주어야 하는데, ECS는 한번에 관리할 수 있다.
 - 비용과 구축 난이도, 운영 복잡도를 고려했을 때 ECS를 쓰는 게 상황에 적합하다.
 
-## 4-6. 각 VM의 스펙
-> 해당 부분은 [[CSP 결정하기의 2. VM별 필요 자원 산정|CSP-결정하기#2-VM별-필요-자원-산정]]에서 계산했던 필요 자원을 베이스로 정리한다.
+## 4-5. 각 VM의 스펙
+> 해당 부분은 [[CSP 결정하기의 2. VM별 필요 자원 산정|CSP-결정하기#2-VM별-필요-자원-산정]]에서 계산했던 필요 자원을 베이스로 정리한다. <br>
+> Backend, AI - small / DB - medium 으로 산정했다.
 <details>
 <summary>해당 내용 확인하기</summary>
 - RPS가 적기 때문에 CPU는 어디서도 병목이 아니다. 백엔드·AI는 아예 계산에서 제외했고, DB조차 정상 부하가 1코어의 0.1%다. 세 VM 모두 사이징을 결정한 것은 메모리와 운영 작업이다.
@@ -265,45 +266,286 @@ V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때�
 | AZ | `ap-northeast-2a` | AZ 이중화 미적용 |
 | Subnet | Public Subnet | NAT·Bastion 비용 삭제 |
 
-> 인스턴스 별 컨테이너 제한 사항을 정의한다.
+## 4-6. 컨테이너 별 제한 사항 및 설정
+> 해당 부분은 [[각 VM의 스펙|AWS-배포-설계#4-5. 각 VM의 스펙]]에서 계산했던 인스턴스 공통사항을 바탕으로 정리한다. <br>
+> 더불어 컨테이너에 설정해야하는 사항에 대해 서술한다.
+
+### 인스턴스별 Task 가용량
+
+| | `t4g.small` | `t4g.medium` |
+|---|---:|---:|
+| 물리 메모리 | 2,048 MiB | 4,096 MiB |
+| − 커널·펌웨어 예약 | −106 | −212 |
+| − `ECS_RESERVED_MEMORY` | −512 | −512 |
+| **= Task 스케줄 가능 자원** | **1,430 MiB** | **3,372 MiB** |
+| **CPU units** | **2,048** | **2,048** |
+
+- `ECS_RESERVED_MEMORY` : OS, Docker, ECS Agent, CloudWatch Agent
+- 미설정(기본 0) 시 ECS가 등록 메모리 전부를 Task에 배정 가능하다고 판단해, ECS Agent와 Docker daemon이 죽고 인스턴스가 클러스터에서 이탈한다.
+- 컨테이너 `cpu` 합계가 2,048을 넘으면 Task가 배치되지 않고 `PENDING`에 머문다.
+
 ### BACKEND
-- Nginx, Spring Boot 컨테이너와 ECS Agent를 고려해 최종적으로 t4g.small을 이용한다.
-**Nginx**
 
-**Spring Boot**
+- Nginx, Spring Boot 컨테이너와 ECS Agent를 고려해 최종적으로 `t4g.small`을 이용한다.
 
-**ECS Agent**
+**자원 상한**
+
+| 컨테이너 | `cpu` | `memoryReservation` | `memory` | 비율 |
+|---|---:|---:|---:|---|
+| `nginx` | 256 | 64 MiB | 96 MiB | CPU 1 |
+| `spring-boot` | 1,536 | 896 MiB | 1,152 MiB | CPU 6 |
+| Task 합계 | 1,792 | 960 MiB | 1,248 MiB | |
+| 인스턴스 여유 | 256 | | 182 MiB | CPU 12.5% / MEM 13% |
+
+- CPU 여유는 마이그레이션 Task를 같은 인스턴스에 띄우기 위해 남긴다.
+
+**spring-boot MEM 계산**
+
+| 항목 | 크기 | 대응 옵션 |
+|---|---:|---|
+| JVM heap | 512 MiB | `-Xms512m -Xmx512m` |
+| Metaspace + Code Cache | 192 MiB | `-XX:MaxMetaspaceSize=192m` |
+| 스레드 스택 (45개 × 512k) | 22 MiB | `-Xss512k` |
+| Direct Buffer / NIO | 96 MiB | `-XX:MaxDirectMemorySize=96m` |
+| JVM 내부 (GC 구조·심볼 테이블) | 80 MiB | — |
+| 실사용 추정 | 902 MiB | |
+| 여유 (스파이크 흡수) | 250 MiB | |
+
+**계산에 맞추기 위해 필요한 설정**
+
+| 옵션 | 근거 |
+|---|---|
+| `-Xms512m -Xmx512m` | 두 값을 같게 두면 heap 확장 시 발생하는 일시 정지가 없어지고 메모리 사용량이 예측 가능해진다. 미지정 시 컨테이너 리밋의 25%만 heap으로 잡아 Full GC가 반복됨 |
+| `-XX:MaxMetaspaceSize=192m` | 미지정 시 무제한 증가 → 컨테이너 OOM 발생 가능성 존재함 |
+| `-XX:MaxDirectMemorySize=96m` | 카카오맵 아웃바운드 커넥션 풀. 미지정 시 기본값이 heap 크기와 같아져 예산을 초과할 수 있음 |
+| `-Xss512k` | Spring Boot 요청 처리는 스택 깊이가 얕아 512k로 충분함 |
+| `-XX:+UseSerialGC` | 아래 참조 |
+| `-XX:+ExitOnOutOfMemoryError` | OOM 시 프로세스를 종료시켜 ECS가 Task를 교체하게 한다. 미지정 시 OOM 이후 좀비 상태로 남아 헬스체크만 통과하는 경우가 생김 |
+
+<details>
+<summary>SerialGC vs G1</summary>
+
+- SerialGC : GC 스레드 1개가 애플리케이션 스레드를 전부 멈추고 힙 전체를 정리
+- G1 : 힙을 수백 개 리전으로 쪼갠 뒤, 쓰레기가 많은 리전부터 골라 목표 정지 시간 안에 일부만 정리 (Garbage First)
+
+SerialGC를 채택한다.
+
+- heap 512MB 규모에서 정지는 약 0.5초로, G1(약 200ms)과의 차이가 작다.
+- 피크 1.13 RPS 기준 정지 0.5초 동안 도착하는 요청이 0.57건이므로 영향받는 요청이 1건 미만이고, 헬스체크 타임아웃 5초 대비 10배 마진이 있어 Task 교체로 이어지지 않는다.
+- G1은 리전 관리 자료구조로 약 50 MiB를 상시 사용한다. 컨테이너 여유가 182 MiB뿐이므로 27%를 소모하며 OOM 위험을 높인다.
+- 또한 JVM은 "2 CPU 이상 AND 컨테이너 메모리 1,792 MiB 이상"일 때만 G1을 자동 선택한다. 우리 컨테이너는 1,152 MiB로 사용하려면 VM의 성능을 높여야 하지만 비용면에서 불리하다.
+
+</details>
+
+**spring-boot 추가 설정**
+
+| 옵션 | 근거 |
+|---|---|
+| bind mount `/data/certs` → `/etc/letsencrypt` | ECS는 컨테이너를 새로 생성하므로 컨테이너 내부 인증서는 Task 교체마다 사라지기 때문에 볼륨으로 관리한다. |
+| 인증서 갱신 자동화(certbot 사이드카 또는 Scheduled Task) | Let's Encrypt 90일 만료 → 전면 장애 |
+| healthCheck `startPeriod = 120` | 짧으면 기동 중 unhealthy 판정 → Task 무한 교체 루프 |
+
+**nginx 추가 설정**
+
+| 옵션 | 근거 |
+|---|---|
+| `worker_processes auto` | vCPU 수(2)에 맞춰 자동 설정. 프로세스당 메모리가 수 MB라 부담이 없다 |
+| `proxy_read_timeout 60s` | SSE로 잡 진행 상황을 푸시할 경우 3600s로 늘리고 `proxy_buffering off`를 함께 걸어야 한다. 기본 60초는 SSE 연결을 끊고, 버퍼링이 켜져 있으면 이벤트가 즉시 전달되지 않는다 → 개발팀과 SSE 도입 여부 확인 필요 |
+| `proxy_pass 127.0.0.1:8080` | 같은 Task의 컨테이너는 ENI를 공유하므로 `localhost`로 통신한다 |
 
 ### DB
-- MySQL, Redis 컨테이너와 ECS Agent를 고려해 최종적으로 t4g.medium을 이용한다.
-**MySQL**
 
-**Redis**
+- MySQL, Redis 컨테이너와 ECS Agent를 고려해 최종적으로 `t4g.medium`을 이용한다.
 
-**ECS Agent**
+**자원 상한**
 
-### AI
-- Fast API 컨테이너와 ECS Agent를 고려해 최종적으로 t4g.small을 이용한다.
-**Fast API**
+| 컨테이너 | `cpu` | `memoryReservation` | `memory` | 비율 |
+|---|---:|---:|---:|---|
+| `mysql` | 1,024 | 896 MiB | 1,280 MiB | CPU 2 |
+| `redis` | 512 | 320 MiB | 512 MiB | CPU 1 |
+| 상시 합계 | 1,536 | 1,216 MiB | 1,792 MiB | |
+| 백업 Task (일 1회) | 256 | 384 MiB | 512 MiB | |
+| 백업 중 합계 | 1,792 | | 2,304 MiB | |
+| 인스턴스 여유 | 256 | | 1,068 MiB | CPU 12.5% / MEM 32% |
 
-**ECS Agent**
+- CPU 여유는 백업 Task를 같은 인스턴스에 띄우기 위해 남긴다.
+- CPU는 경쟁 시 배분 비율로서 MySQL : Redis = 2 : 1 이다.
 
-## 5. 보안그룹
+<details>
+<summary>백업 중 실제 CPU 배분</summary>
+
+```
+mysqld       1,024 shares  →  50%  = 1.0 vCPU
+backup Task    256 shares  →  12%  = 0.25 vCPU
+redis          512 shares  →  25%  = 0.5 vCPU     ← 필요량 0.001 vCPU
+                                (Redis 미사용분은 mysqld·backup이 흡수)
+```
+
+- Redis에 512 shares를 주는 이유는 사용량이 아니라 굶지 않는 보장이다. 필요량은 0.001 vCPU지만, 백업이 CPU를 100% 태우는 동안에도 폴링이 즉시 응답해야 한다. 가중치를 낮게 주면 응답 지연이 사용자에게 노출된다.
+- CPU 하드 캡은 컨테이너 단위로 걸 수 없다. `cpu`는 상대 가중치이므로 여유가 있으면 초과 사용하며, 이는 의도한 동작이다.
+
+</details>
+
+**MySQL MEM 계산**
+
+| 항목 | 크기 | 대응 옵션 | 근거 |
+|---|---:|---|---|
+| InnoDB buffer pool | 512 MiB | `innodb_buffer_pool_size = 512M` | 워킹셋 140MB를 전량 상주시키고 1년치 데이터(0.82GB)의 절반까지 수용한다. 미지정 시 기본 128M으로 워킹셋이 들어가지 않아 디스크 읽기가 발생한다 |
+| 커넥션 버퍼 (20 × 약 1.2 MiB) | 24 MiB | `max_connections = 20` | Backend 풀 10 + 운영 10. 미지정 시 기본값 151이며, 커넥션당 정렬·조인 버퍼가 할당되어 메모리 상한을 예측할 수 없다 |
+| 임시 테이블 | 64 MiB | `tmp_table_size = 32M`<br>`max_heap_table_size = 32M` | 두 값을 같게 두어야 한다. 다르면 작은 값이 적용된다 |
+| 커넥션 버퍼 측정 여유 | 66 MiB | — | 커넥션당 실제 버퍼는 쿼리 형태에 따라 달라진다 |
+| mysqld 기본 RSS (performance_schema 포함) | 150 MiB | — | 낙관적 추정. MySQL 8.0은 실측 RSS가 200 MiB를 넘는 경우가 있어 실측 후 조정한다 |
+| 실사용 추정 | 816 MiB | | |
+| 여유 (백업·마이그레이션 스파이크 흡수) | 464 MiB | | |
+
+**MySQL 추가 설정**
+
+| 옵션 | 근거 |
+|---|---|
+| `character-set-server = utf8mb4` | 한글·이모지 저장. 초기 생성 시점에 정하지 않으면 전체 테이블 재작성이 필요해 사실상 되돌릴 수 없다 |
+| `default-time-zone = '+00:00'` | UTC로 저장하고 애플리케이션에서 KST로 변환. DB에 로컬 시간을 저장하면 서버 시간대 변경 시 기존 데이터 해석이 달라진다 |
+| `binlog_expire_logs_seconds = 259200` | 3일. 미지정 시 기본 30일로 `/data` 20GB를 채울 수 있다 |
+| bind mount `/data/mysql` → `/var/lib/mysql` | named volume은 루트 EBS에 생성되어 인스턴스 교체 시 데이터가 사라짐 |
+| `minimumHealthyPercent: 0`<br>`maximumPercent: 100` | MySQL Task 2개가 같은 볼륨에 붙어 데이터 파일이 손상됨 |
+| Placement Constraint `attribute:role == db` | 다른 인스턴스로 배치되면 `/data`가 없어 빈 디렉터리에 새 DB를 초기화함 |
+| `essential = true`, `stopTimeout = 120`, `startPeriod = 60`, healthCheck = `mysqladmin ping`, 로그 = `/ecs/audigo-db` | 헬스체크와 로그 보관 설정 |
+
+
+**Redis MEM 계산**
+
+| 항목 | 크기 | 대응 옵션 |
+|---|---:|---|
+| 데이터 실사용 (세션 1.0MB + 잡 상태 0.03MB + pub/sub 0.5MB) | 약 2 MiB | — |
+| `maxmemory` 상한 | 256 MiB | `maxmemory 256mb` |
+| 상한 초과분 여유 (단편화·출력 버퍼·수동 BGSAVE) | 256 MiB | — |
+| 컨테이너 `memory` | 512 MiB | |
+| `maxmemory` / 컨테이너 비율 | 50% | |
+
+**Redis 추가 설정**
+
+| 옵션 | 근거 |
+|---|---|
+| `maxmemory-policy volatile-lru` | `maxmemory`에 도달했을 때 TTL이 설정된 키 중에서만 LRU로 제거한다. 기본값 `noeviction`은 가득 차는 순간 쓰기 명령이 전부 실패한다. |
+| `requirepass` | Redis는 기본적으로 인증이 없다. public subnet에 배치하므로 보안그룹 설정 실수 한 번이 데이터 전량 노출로 직결된다. 값은 SSM Parameter Store에서 주입 |
+| `save ""` / `appendonly no` | 영속화 비활성화. 잡 상태 원본은 MySQL, 결과는 S3, 작업 소유권은 SQS에 있으므로 Redis는 캐시 역할만 한다. 영속화를 켜면 fork COW로 메모리가 최대 2배까지 늘어 512 MiB 리밋에서 위험해진다 |
+| `rename-command` | 자격증명이 유출되어도 전체 삭제와 설정 변경을 막는다 |
+| `essential = false`, `stopTimeout = 30`, `startPeriod = 10`, healthCheck = `redis-cli -a $REDIS_PASSWORD --no-auth-warning ping` | 헬스체크 설정 |
+
+## AI
+
+- FastAPI, AI Worker 컨테이너와 ECS Agent를 고려해 최종적으로 `t4g.small`을 이용한다.
+
+**자원 상한**
+
+| 컨테이너 | `cpu` | `memoryReservation` | `memory` | 비율 |
+|---|---:|---:|---:|---|
+| `fastapi` | 1,024 | 480 MiB | 640 MiB | CPU 2 |
+| `ai-worker` | 512 | 384 MiB | 512 MiB | CPU 1 |
+| Task 합계 | 1,536 | 864 MiB | 1,152 MiB | |
+| 인스턴스 여유 | 512 | | 278 MiB | CPU 25% / MEM 19% |
+
+- CPU는 경쟁 시 배분 비율로서 FastAPI : Worker = 2 : 1 이다.
+
+<details>
+<summary>CPU 배분의 근거</summary>
+
+- GIL 때문에 Python 프로세스는 1코어만 쓴다. FastAPI에 1,024 shares(= 1 vCPU 상당) 이상은 낭비다.
+- Worker 512는 S3 read → DB INSERT만 하므로 CPU 소모가 미미하다. 다만 큐 폴링이 멈추면 작업이 적체되므로 굶지 않을 만큼은 확보한다.
+- 인스턴스 여유 512는 다른 VM과 달리 필수가 아니다. 백엔드는 마이그레이션 Task, DB는 백업 Task를 위해 남겼지만 AI에는 예정된 일회성 Task가 없다. DLQ 재처리 Task를 나중에 돌릴 경우를 위한 여유로 남긴다.
+- CPU 하드 캡은 컨테이너 단위로 걸 수 없다. `cpu`는 상대 가중치이므로 여유가 있으면 초과 사용하며, 이는 의도한 동작이다.
+
+</details>
+
+**Fast API MEM 계산**
+
+| 항목 | 크기 | 대응 옵션 |
+|---|---:|---|
+| Python 런타임 RSS | 307 MiB | — |
+| 슬롯 버퍼 (3 × 1MB) | 3 MiB | `MAX_CONCURRENT_JOBS=3` |
+| 단편화 ×1.5 (glibc arena 미반환) | 155 MiB | `MALLOC_ARENA_MAX=2` |
+| 실사용 추정 | 465 MiB | |
+| 여유 (스파이크 흡수) | 175 MiB | |
+
+**계산에 맞추기 위해 필요한 설정**
+
+| 옵션 | 근거 |
+|---|---|
+| `memory = 640` (하드 리밋) | **Python에는 JVM의 `-Xmx`에 해당하는 옵션이 없다.** 프로세스가 스스로를 제한할 수단이 없으므로 컨테이너 하드 리밋이 유일한 방어선이며, 초과 시 경고 없이 OOM Kill된다 |
+| `MALLOC_ARENA_MAX=2` | glibc는 스레드마다 malloc arena를 만들고 해제한 메모리를 OS에 반환하지 않아 RSS가 계속 늘어난다. 2로 제한하면 **단편화 계수 ×1.5를 실측에서 낮출 수 있다** |
+| `MAX_CONCURRENT_JOBS=3` | 슬롯 버퍼 3 MiB의 근거. 슬롯당 약 1MB(프롬프트 12KB + 응답 버퍼 8KB + Python 객체 오버헤드) |
+| `PYTHONDONTWRITEBYTECODE=1` | `.pyc` 생성을 막는다. 컨테이너는 매번 새로 생성되므로 캐시가 재사용되지 않고 디스크만 차지한다 |
+
+**fastapi 추가 설정**
+
+| 옵션 | 근거 |
+|---|---|
+| `ulimits nofile 65535` | 슬롯 수 = 아웃바운드 소켓 수다. **CPU·메모리에 여유가 있어도 슬롯이 FD 고갈로 직렬화**되어 처리량이 붕괴한다 |
+| `linuxParameters.initProcessEnabled: true` | uvicorn이 자식 프로세스를 만들 때 좀비가 남는다. PID 1이 신호를 전달하지 않으면 **SIGTERM이 워커에 도달하지 않아 종료 처리가 무력화된다** |
+| `PYTHONUNBUFFERED=1` | 미설정 시 stdout이 버퍼링되어 `awslogs` 수집이 지연되고, **크래시 시 마지막 로그가 유실된다.** 장애 원인 파악이 불가능해지는 지점이다 |
+| healthCheck `startPeriod = 60` | Python 기동은 Spring보다 빠르다. 다만 SDK 초기화 시간을 고려해 60초를 둔다 |
+| healthCheck `curl -f http://localhost:8000/health` | **외부 LLM API 상태를 포함하지 않는다.** 제공사 장애가 곧 Task 무한 교체가 되고, 큐에 쌓인 정상 처리 가능한 작업까지 멈춘다 |
+| `essential: true` | FastAPI가 죽으면 Task를 교체한다 |
+
+**ai-worker MEM 계산**
+
+| 항목 | 크기 | 대응 옵션 |
+|---|---:|---|
+| Python 런타임 RSS | 307 MiB | — |
+| 단편화 ×1.5 | 154 MiB | `MALLOC_ARENA_MAX=2` |
+| 실사용 추정 | 461 MiB | |
+| 여유 (스파이크 흡수) | 51 MiB | |
+
+**계산에 맞추기 위해 필요한 설정**
+
+| 옵션 | 근거 |
+|---|---|
+| `memory = 512` (하드 리밋) | fastapi와 동일하게 컨테이너 리밋이 유일한 방어선이다 |
+| `MALLOC_ARENA_MAX=2` | 동일 |
+| `PYTHONDONTWRITEBYTECODE=1` | 동일 |
+
+<details>
+<summary>Python 메모리 관리가 JVM과 다른 점</summary>
+
+| | JVM (spring-boot) | Python (fastapi / ai-worker) |
+|---|---|---|
+| 프로세스 내부 상한 | `-Xmx`로 heap 상한 지정 | 없음 |
+| 상한 초과 시 | `OutOfMemoryError` → `ExitOnOutOfMemoryError`로 정상 종료 | 컨테이너 리밋에서 SIGKILL — 로그도 남지 않음 |
+| 메모리 반환 | GC가 heap을 정리 | 참조 카운팅으로 해제하되, glibc가 OS에 반환하지 않아 RSS는 줄지 않음 |
+
+→ Python 컨테이너는 "옵션으로 맞추는" 것이 거의 불가능하고, `MALLOC_ARENA_MAX`로 증가 폭을 억제하고 하드 리밋 + 알람으로 감시하는 방식이 된다. 따라서 모니터링을 통해 메모리 사용률 80% 알림 설정이 필수이다.
+
+</details>
+
+**ai-worker 추가 설정**
+
+| 옵션 | 근거 |
+|---|---|
+| `stopTimeout = 120`<br>`ECS_CONTAINER_STOP_TIMEOUT=120s` | ECS 종료 대기는 최대 120초인데 AI 작업은 240초다. **완료 대기가 구조적으로 불가능하므로 정리 시간만 확보**하고, 진행 중 작업은 큐 재처리에 맡긴다 |
+| SQS **Visibility Timeout = 120초** | 짧으면 처리 중 메시지가 재출현해 **LLM을 두 번 호출한다(비용 2배).** 400초로 길게 고정하면 워커 사망 시 재출현까지 그만큼 기다린다. 초기값을 짧게 두고 앱이 연장하는 방식을 전제한다 |
+| SQS `maxReceiveCount = 3` + **DLQ 메시지 알람** | 알람이 없으면 DLQ가 있어도 실패를 인지하지 못한다. **"이미 돈 낸 결과물이 사용자에게 도달하지 못했다"는 신호를 놓친다** |
+| SQS Long Polling `WaitTimeSeconds = 20` | 짧은 폴링은 요청 수 과금이 폭증한다 |
+| healthCheck 하트비트 파일 mtime 검사 | HTTP 서버가 아니라 엔드포인트가 없다. **이 수단이 없으면 워커에는 "무응답 감지"가 적용되지 않아 ECS 도입 이유의 절반이 사라진다** |
+| `PYTHONUNBUFFERED=1` | fastapi와 동일 |
+| `JOB_TIMEOUT_SECONDS=300` | LLM 호출 타임아웃. Visibility Timeout 설계의 기준값이 된다 |
+| `essential: true` | 워커가 죽으면 큐가 소비되지 않으므로 Task 교체가 맞다 |
+| 로그 | `awslogs` → `/ecs/audigo-ai` |
+
+# 5. 보안그룹
 > VM을 분리했고, public subnet을 사용하기로 결정했기 때문에 최소한의 보안성을 지키기 위해 보안 그룹을 단단하게 설정해야 한다.
 
-### BACKEND
+## 5-1. BACKEND
 - 
 
-### DB
+## 5-2. DB
 - 
 
-### AI
+## 5-3. AI
 - 
 
-## 6. Queue
+# 6. Queue
 
-## 7. Web
+# 7. Web
 
-## 8. Monitoring / Logging / Alarm
+# 8. Monitoring / Logging / Alarm
 
-## 현재 구조의 한계 정의
+# 현재 구조의 한계 정의
