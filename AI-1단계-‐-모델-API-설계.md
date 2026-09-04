@@ -1,4 +1,4 @@
-#[[🤖 AI 위키|🤖 AI Wiki]]
+<sub>🔙 [[🤖 AI 위키|🤖 AI Wiki]]</sub>
 
 ## 왜 AI API를 분리하는가
 
