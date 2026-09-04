@@ -77,7 +77,7 @@
 <br>
 
 ## 하위 위키 보기
-- [Frontend Wiki 바로가기](#)
-- [Backend Wiki 바로가기](#)
+- [🌐Frontend Wiki 바로가기](#)
+- [💾Backend Wiki 바로가기](#)
 - [🤖AI Wiki 바로가기](https://github.com/100-hours-a-week/KTB4-14th-wiki/wiki/AI-Wiki)
-- [Cloud Wiki 바로가기](https://github.com/100-hours-a-week/KTB4-14th-wiki/wiki/Cloud-Wiki)
+- [☁️Cloud Wiki 바로가기](https://github.com/100-hours-a-week/KTB4-14th-wiki/wiki/Cloud-Wiki)
