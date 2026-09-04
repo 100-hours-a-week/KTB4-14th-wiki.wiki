@@ -212,24 +212,6 @@ Request Body는 사용하지 않는다.
   "completed_at": "2026-09-02T05:00:01Z"
 }
 ```
-
-백엔드는 성공 결과의 다음 정보를 서비스 DB 저장 형식으로 변환한다.
-
-- `days[].date`
-- `stops[].order`
-- `provider`
-- `provider_place_id`
-- `name`
-- `latitude`
-- `longitude`
-- `arrival_at`
-- `departure_at`
-- `recommended_stay_minutes`
-- `reason`
-- `route_segments`
-
-FastAPI는 결과만 반환하고 실제 서비스 DB 저장은 백엔드가 담당한다.
-
 ### Response `404`
 
 ```json
