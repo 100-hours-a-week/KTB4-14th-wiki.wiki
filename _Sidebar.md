@@ -33,6 +33,15 @@
 </details>
 
 <details>
+<summary>🤖 AI</summary>
+
+- [[모델 API 설계|AI-Model-API-Design]]
+- [[모델 추론 성능 최적화|AI-Model-Optimization]]
+- [[서비스 아키텍처 모듈화|AI-Service-Architecture]]
+
+</details>
+
+<details>
 <summary>☁️ CLOUD</summary>
 
 - [EC2 + Docker Compose 초기 배포 설계](#)
