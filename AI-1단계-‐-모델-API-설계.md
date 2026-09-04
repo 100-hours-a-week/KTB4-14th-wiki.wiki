@@ -1,29 +1,5 @@
 <kbd> 상위 항목 [[🤖 AI 위키|🤖 AI Wiki]]</kbd>
 
-## 왜 AI API를 분리하는가
-
-추천 로직과 외부 데이터 제공자는 서비스 개발 중에도 바뀔 가능성이 높다.
-
-따라서 React는 Spring Boot만 호출하고, Spring Boot가 필요한 정보만 FastAPI에 전달한다. FastAPI는 추천·생성 결과를 반환하며 서비스 DB를 직접 수정하지 않는다.
-
-```mermaid
-flowchart LR
-    FE[React] -->|사용자 요청| BE[Spring Boot]
-    BE -->|필요한 여행 정보| AI[FastAPI]
-    AI --> LOGIC[추천·생성 로직]
-    LOGIC --> DATA[장소·교통·음악 데이터]
-    AI -->|job_id 또는 결과| BE
-    BE --> DB[(Service DB)]
-    BE -->|저장된 결과| FE
-```
-
-이 구조를 선택한 이유는 다음과 같다.
-
-- 사용자·여행 데이터의 저장 책임을 Spring Boot로 통일할 수 있다.
-- 모델이나 데이터 제공자가 바뀌어도 API 계약을 유지할 수 있다.
-- 오래 걸리는 생성 작업을 일반 서비스 요청과 분리할 수 있다.
-
----
 
 ## API 목록
 
@@ -44,20 +20,6 @@ flowchart LR
 
 V1은 여행 일정 생성과 여행 음악 추천 기능으로 구성한다.
 
-현재 구현 및 테스트가 완료된 범위다.
-
-## V1 주요 필드
-
-| 기능 | 구분 | 주요 필드 |
-|---|---|---|
-| 여행 일정 생성 | Header 필수 | `Idempotency-Key` |
-| 여행 일정 생성 | Body 필수 | `trip`, `preferences` |
-| 여행 일정 생성 | Body 선택 | `constraints` |
-| 작업 조회 | Path 필수 | `job_id` |
-| 여행 일정 결과 | 출력 | `job_id`, `job_type`, `status`, `progress`, `result.days`, `error`, `model_version`, `pipeline_version`, `completed_at` |
-| 음악 추천 | Body 필수 | `trip_context`, `music_preferences.genres` |
-| 음악 추천 | Body 선택 | `excluded_track_ids` |
-| 음악 추천 결과 | 출력 | `track`, `reason`, `model_version` |
 
 ---
 
@@ -131,7 +93,7 @@ Idempotency-Key: String(8~128)
 | Body 필수 | `preferences` |
 | Body 선택 | `constraints` |
 
-Spring Boot가 저장한 `travel_plan_id`와 FastAPI가 반환하는 `job_id`를 연결하여 관리한다.
+백엔드가 저장한 `travel_plan_id`와 FastAPI가 반환하는 `job_id`를 연결하여 관리한다.
 
 ### Response `202`
 
@@ -146,7 +108,7 @@ Spring Boot가 저장한 `travel_plan_id`와 FastAPI가 반환하는 `job_id`를
 
 FastAPI는 일정 생성 요청을 접수한 뒤 최종 일정 대신 `job_id`를 먼저 반환한다.
 
-Spring Boot는 반환된 `status_url`을 이용하여 이후 작업 상태와 결과를 조회한다.
+백엔드는 반환된 `status_url`을 이용하여 이후 작업 상태와 결과를 조회한다.
 
 ### Response `400`
 
@@ -251,7 +213,7 @@ Request Body는 사용하지 않는다.
 }
 ```
 
-Spring Boot는 성공 결과의 다음 정보를 서비스 DB 저장 형식으로 변환한다.
+백엔드는 성공 결과의 다음 정보를 서비스 DB 저장 형식으로 변환한다.
 
 - `days[].date`
 - `stops[].order`
@@ -266,7 +228,7 @@ Spring Boot는 성공 결과의 다음 정보를 서비스 DB 저장 형식으�
 - `reason`
 - `route_segments`
 
-FastAPI는 결과만 반환하고 실제 서비스 DB 저장은 Spring Boot가 담당한다.
+FastAPI는 결과만 반환하고 실제 서비스 DB 저장은 백엔드가 담당한다.
 
 ### Response `404`
 
@@ -326,7 +288,6 @@ POST /api/ai/v1/music-recommendations
 | Body 필수 | `music_preferences.genres` |
 | Body 선택 | `excluded_track_ids` |
 
-현재 ERD에는 음악 추천 결과를 저장하는 테이블이 없기 때문에 저장 여부는 팀에서 추가로 결정한다.
 
 ### Response `200`
 
@@ -376,29 +337,10 @@ POST /api/ai/v1/music-recommendations
 
 # V2
 
-V2에서는 Spring Boot가 사전에 필터링한 동행자 후보를 대상으로 FastAPI가 추천 순위를 계산한다.
+V2에서는 백엔드가 사전에 필터링한 동행자 후보를 대상으로 FastAPI가 추천 순위를 계산한다.
 
 현재 API 계약 초안 단계이며 실제 추천 로직은 미구현 상태다.
 
-## V2 주요 필드
-
-| 구분 | 필드 |
-|---|---|
-| Body 필수 | `matching_request_id` |
-| Body 필수 | `travel_plan_id` |
-| Body 필수 | `requester_id` |
-| Body 필수 | `preferred_companion_gender` |
-| Body 필수 | `pace` |
-| Body 필수 | `themes` |
-| Body 필수 | `candidates` |
-| Body 선택 | `budget_min` |
-| Body 선택 | `budget_max` |
-| Body 선택 | `limit` |
-| 출력 | `job_id`, `job_type`, `status`, `status_url` |
-
-매칭 동의 여부와 차단 사용자 필터링은 FastAPI에서 수행하지 않는다.
-
-Spring Boot가 먼저 해당 조건을 확인하고 실제 추천이 가능한 사용자만 `candidates`에 포함하여 전달한다.
 
 ---
 
@@ -509,17 +451,6 @@ V3는 여행 전 체크리스트 생성과 여행 후 영상 생성 기능으로
 
 현재 API 계약 초안 단계이며 실제 AI 기능은 미구현 상태다.
 
-## V3 주요 필드
-
-| 기능 | 구분 | 필드 |
-|---|---|---|
-| 체크리스트 생성 | Body 필수 | `travel_plan_id`, `trip_context` |
-| 체크리스트 결과 | 출력 | `travel_plan_id`, `title`, `items`, `model_version` |
-| 체크리스트 항목 | 출력 | `content`, `is_completed`, `is_checked`, `sort_order` |
-| 영상 생성 | Body 필수 | `travel_plan_id`, `title`, `media_urls`, `style` |
-| 영상 생성 | Body 선택 | `music_track_id`, `duration_seconds` |
-| 영상 작업 접수 | 출력 | `job_id`, `job_type`, `status`, `status_url` |
-| 영상 완료 후 저장 | 출력 | `video_url`, `thumbnail_url`, `status` |
 
 ---
 
@@ -578,7 +509,7 @@ POST /api/ai/v1/checklists
 }
 ```
 
-Spring Boot는 생성 결과를 다음 DB 필드에 맞춰 저장한다.
+백엔드는 생성 결과를 다음 DB 필드에 맞춰 저장한다.
 
 - `checklists.title`
 - `checklist_items.content`
@@ -669,7 +600,7 @@ POST /api/ai/v1/video-jobs
 GET /api/ai/v1/jobs/{job_id}
 ```
 
-영상 생성이 완료되면 Spring Boot가 다음 데이터를 서비스 DB에 저장한다.
+영상 생성이 완료되면 백엔드가 다음 데이터를 서비스 DB에 저장한다.
 
 - `video_url`
 - `thumbnail_url`
@@ -709,25 +640,25 @@ GET /api/ai/v1/jobs/{job_id}
 
 V1·V2·V3 모두 FastAPI는 서비스 DB를 직접 조회하거나 수정하지 않는다.
 
-Spring Boot가 서비스 DB에서 필요한 데이터를 조회해 AI 요청 형식으로 변환하고 FastAPI에 전달한다.
+백엔드가 서비스 DB에서 필요한 데이터를 조회해 AI 요청 형식으로 변환하고 FastAPI에 전달한다.
 
-FastAPI는 추천·생성 작업을 수행한 뒤 결과만 Spring Boot에 반환한다.
+FastAPI는 추천·생성 작업을 수행한 뒤 결과만 백엔드에 반환한다.
 
 ```text
 Service DB
     ↓
-Spring Boot
+백엔드
     ↓
 FastAPI
     ↓
 추천·생성 결과
     ↓
-Spring Boot
+백엔드
     ↓
 Service DB
 ```
 
-V2 동행자 추천에서는 매칭 동의 여부와 차단 여부를 Spring Boot가 먼저 확인한다.
+V2 동행자 추천에서는 매칭 동의 여부와 차단 여부를 백엔드가 먼저 확인한다.
 
 FastAPI에는 추천 가능한 후보만 전달하여 AI가 서비스 권한이나 개인정보 정책을 직접 판단하지 않도록 한다.
 
@@ -746,7 +677,7 @@ FastAPI에는 추천 가능한 후보만 전달하여 AI가 서비스 권한이�
 | V3 체크리스트 | 체크리스트 생성 실패 | `422 CHECKLIST_GENERATION_FAILED` |
 | V3 영상 | 사용할 수 없는 미디어 | `422 INVALID_MEDIA` |
 
-비동기 작업에서 최종 생성에 실패한 경우 작업 상태를 `FAILED`로 관리하고 실패 원인을 Spring Boot가 확인할 수 있도록 한다.
+비동기 작업에서 최종 생성에 실패한 경우 작업 상태를 `FAILED`로 관리하고 실패 원인을 백엔드가 확인할 수 있도록 한다.
 
 ---
 
@@ -754,7 +685,7 @@ FastAPI에는 추천 가능한 후보만 전달하여 AI가 서비스 권한이�
 
 현재 실제 구현된 범위는 V1이다.
 
-V1은 외부 모델 도입 전 Spring Boot와 FastAPI 사이의 연동 흐름을 확인하기 위한 고정 장소·음악 카탈로그 기반의 규칙·점수 방식이다.
+V1은 외부 모델 도입 전 백엔드와 FastAPI 사이의 연동 흐름을 확인하기 위한 고정 장소·음악 카탈로그 기반의 규칙·점수 방식이다.
 
 현재 확인한 항목은 다음과 같다.
 
