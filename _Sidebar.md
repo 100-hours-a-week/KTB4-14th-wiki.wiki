@@ -4,7 +4,14 @@
 - [[홈|Home]]
 - [[🌐 프론트엔드 위키|Frontend-Wiki]]
 - [[💾 백엔드 위키|Backend-Wiki]]
-- [[🤖 AI 위키|AI-Wiki]]
+<details>
+<summary>🤖 AI</summary>
+
+- [[모델 API 설계|AI-Model-API-Design]]
+- [[모델 추론 성능 최적화|AI-Model-Optimization]]
+- [[서비스 아키텍처 모듈화|AI-Service-Architecture]]
+
+</details>
 - [[☁️ Cloud 위키|Cloud-Wiki]]
 
 <details>
