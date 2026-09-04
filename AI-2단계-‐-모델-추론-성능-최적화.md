@@ -117,3 +117,5 @@ V2에서 후보 요청마다 모든 프로필을 다시 임베딩하지 않는�
 - [multilingual-e5-small 모델 카드](https://huggingface.co/intfloat/multilingual-e5-small)
 - [Qwen3-4B-Instruct-2507 모델 카드](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507)
 - [LTX-Video 공식 저장소](https://github.com/Lightricks/LTX-Video)
+
+<kbd> 상위 항목 [[🤖 AI 위키|🤖 AI Wiki]]</kbd>
