@@ -976,6 +976,46 @@ SQS는 동일 Message를 중복 전달할 수 있으므로, Backend는 `job_id`�
 
 # 8. Web
 
+### 최종 결정
+
+* **Frontend Hosting:** Vercel
+* **Vercel Plan:** Pro — 배포 권한 1개
+* **선택 이유:** 프론트엔드 전담 인력이 없는 상황에서 AI로 생성·수정한 화면을 빠르게 확인하고 배포하기 위해 사용한다.
+* **Domain:** 초기에는 Vercel 기본 도메인(`{project-name}.vercel.app`)을 사용하고, 서비스 도메인 확정 후 Custom Domain을 연결한다.
+* **HTTPS:** Vercel 기본 제공 HTTPS 사용
+* **배포 방식:** GitHub Repository 연동 후 Production Branch 병합 시 Production 배포, Pull Request 및 기타 Branch Push 시 Preview 배포
+* **GitHub 연동:** 사용
+
+<details>
+<summary>상세 근거</summary>
+
+Vercel은 GitHub Repository를 연결하면 코드 변경 시 빌드와 배포를 자동으로 수행한다. 프론트엔드 전담 인력이 없는 현재 팀에서는 AI로 생성한 화면을 수정한 뒤 별도의 서버 접속, 빌드 파일 업로드, CDN 캐시 무효화 없이 Preview URL에서 바로 확인할 수 있다.
+
+Production Branch에 병합하기 전 Pull Request 또는 개발 Branch에서 Preview 배포본을 확인하므로, AI가 생성한 화면의 레이아웃·기능·API 연결을 먼저 검증한 뒤 운영 환경에 반영할 수 있다.
+
+```text
+개발 Branch 또는 Pull Request Push
+        ↓
+Vercel Preview 배포
+        ↓
+화면 및 API 연결 확인
+        ↓
+Production Branch 병합
+        ↓
+Vercel Production 배포
+```
+
+Vercel은 기본 도메인과 연결한 Custom Domain에 HTTPS 인증서를 자동으로 제공한다. Custom Domain을 사용하려면 도메인을 구매한 뒤 Vercel이 안내하는 DNS 레코드를 등록해야 한다.
+
+S3 + CloudFront도 정적 프론트엔드 호스팅에는 사용할 수 있지만, S3 업로드, CloudFront 배포 설정, 캐시 무효화, 도메인 및 인증서 설정을 별도로 구성해야 한다. V1에서는 인프라 비용보다 빠른 화면 개발·검증·배포가 더 중요하므로 Vercel을 선택한다.
+
+Vercel Hobby 플랜은 무료이지만 비상업적 개인 용도로 제한된다. 초기 스타트업을 가정한 팀 서비스의 운영 목적이 이에 해당하는지 불명확하므로, 운영 배포는 Pro 플랜을 사용한다.
+
+현재 Vercel Pro는 월 20달러이며 배포 권한 1개와 20달러 사용량 크레딧을 포함한다. 추가 배포 권한은 인당 월 20달러이고, 조회 전용 Viewer 권한은 무료로 추가할 수 있다. 
+
+</details>
+
+
 # 9. Monitoring / Logging / Alarm
 
 # 10. 현재 구조의 한계 정의
