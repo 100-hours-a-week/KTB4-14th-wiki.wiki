@@ -886,7 +886,66 @@ Result Message 삭제
 
 </details>
 
----
+## 7-6. Worker Polling
+
+### 최종 결정
+
+* **Polling 방식:** Long Polling
+* **WaitTimeSeconds:** 20초
+* **Worker 동시 처리 수:** 1개 Job
+* **ReceiveMessage MaxNumberOfMessages:** 1개
+* **HTTP Client Timeout:** 30초 이상
+
+<details>
+<summary>상세 근거</summary>
+<br>
+SQS의 `WaitTimeSeconds`는 최대 20초까지 설정할 수 있다. 따라서 20초보다 길게 설정할 수는 없다.
+
+`WaitTimeSeconds`는 AI 생성 처리시간이나 사용자의 대기시간을 의미하지 않는다.
+
+Worker가 Long Polling 요청을 보낸 뒤 Queue에 Message가 도착하면, SQS는 20초를 모두 기다리지 않고 즉시 Message를 반환한다.
+
+```text
+AI Worker가 Queue를 Long Polling 중
+        ↓
+사용자가 여행 생성 요청
+        ↓
+Backend가 Job Queue에 Message 전송
+        ↓
+SQS가 즉시 AI Worker에 Message 반환
+        ↓
+AI 생성 시작
+```
+
+따라서 여행 생성 API 호출 횟수가 적을수록, 빈 Queue를 짧은 간격으로 반복 조회하는 Short Polling보다 Long Polling 20초가 적합하다.
+
+Queue가 비어 있을 때는 최대 20초 동안 대기한 뒤 빈 응답을 반환하므로, 단일 Worker 기준 빈 Queue 조회 요청은 최대 분당 약 3회로 줄어든다.
+
+```text
+WaitTimeSeconds = 20초
+
+빈 Queue 상태
+→ ReceiveMessage 최대 분당 약 3회
+→ 불필요한 Polling 요청 및 비용 감소
+```
+
+Worker 동시 처리 수는 V1에서 1개로 제한한다.
+
+AI 생성은 최대 5분이 소요되는 장기 작업이며, 실제 LLM 처리시간·메모리 사용량·LLM API 동시 요청 제한이 아직 측정되지 않았다. 따라서 초기에는 한 번에 하나의 Job을 안정적으로 처리하고, 운영 데이터로 확장 여부를 판단한다.
+
+또한 `MaxNumberOfMessages`를 1로 설정한다. 처리 가능한 수보다 많은 Message를 미리 수신하면, 대기 중인 Message의 Visibility Timeout이 만료되어 중복 처리될 수 있기 때문이다.
+
+```text
+AI Worker 처리 가능 Job: 1개
+ReceiveMessage MaxNumberOfMessages: 1개
+```
+
+V1 운영 후 Queue Backlog 또는 가장 오래 대기한 Message 시간이 지속적으로 증가하고, CPU·Memory·LLM API 동시 요청 제한에 여유가 확인되면 Worker 동시 처리 수를 2개 이상으로 조정한다.
+
+</details>
+
+***
+
 
 # 8. Web
 
