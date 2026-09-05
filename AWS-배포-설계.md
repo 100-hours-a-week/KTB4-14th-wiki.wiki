@@ -597,10 +597,296 @@ redis          512 shares  →  25%  = 0.5 vCPU     ← 필요량 0.001 vCPU
 
 | 대상 | 역할 | 필요 권한 |
 | -- | -- | -- |
-| Backend | Producer | sqs:SendMessage |
-| AI | Consumer | sqs:ReceiveMessage, sqs:DeleteMessage, sqs:GetQueueAttributes |
+| Backend | Producer | sqs:SendMessage, sqs:ReceiveMessage, sqs:DeleteMessage |
+| AI | Consumer | sqs:SendMessage, sqs:ReceiveMessage, sqs:DeleteMessage |
 
 # 7. Queue
+
+AI 여행 일정 생성은 비동기 작업으로 처리하며, 요청과 결과 전달을 분리하기 위해 SQS Queue를 2개 사용한다.
+
+```text
+Backend
+   ↓
+Audigo-AI-Job-Queue
+   ↓
+AI Worker
+   ↓
+LLM API
+   ↓
+Audigo-AI-Result-Queue
+   ↓
+Backend
+   ↓
+DB 저장
+```
+
+| Queue | Producer | Consumer | 역할 |
+| --- | --- | --- | --- |
+| `Audigo-AI-Job-Queue` | Backend | AI Worker | AI 여행 일정 생성 요청 |
+| `Audigo-AI-Result-Queue` | AI Worker | Backend | AI 생성 결과 전달 |
+
+---
+
+## 7-1. Queue 종류
+
+### 최종 결정
+
+- **AI Job Queue:** Standard Queue
+- **AI Result Queue:** Standard Queue
+- **메시지 순서 보장:** 불필요
+- **중복 처리 방지:** `job_id` 기반 멱등 처리
+
+<details>
+<summary>상세 근거</summary>
+
+각 여행 일정 생성 Job은 서로 독립적이므로 메시지 처리 순서를 보장할 필요가 없다.
+
+Standard Queue는 메시지가 중복 전달될 수 있으므로 `job_id`를 기준으로 동일 Job이 중복 실행되거나 동일 결과가 중복 저장되지 않도록 애플리케이션에서 처리한다.
+
+</details>
+
+---
+
+## 7-2. AI Job Queue
+
+### 최종 결정
+
+- **Queue Name:** `Audigo-AI-Job-Queue`
+- **Producer:** Backend
+- **Consumer:** AI Worker
+- **AI 생성 1회 최대시간:** 5분
+- **최대 생성 시도:** 3회
+- **예상 최대 Job 처리시간:** 900초
+- **Visibility Timeout:** 960초
+- **LLM Retry:** AI 애플리케이션 내부에서 처리
+- **동적 Visibility Timeout 연장:** 미적용
+- **최종 실패:** 최대 3회 생성 실패 시 Job 실패 처리
+
+<details>
+<summary>상세 근거</summary>
+
+AI 여행 일정 생성은 1회 최대 약 5분이 소요될 수 있다고 가정한다.
+
+AI Worker 내부에서 최대 3회까지 생성 시도를 수행하므로 하나의 Job에 대한 최대 처리시간은 다음과 같이 설정한다.
+
+```text
+5분 × 최대 3회
+= 15분
+= 900초
+```
+
+AI 처리 완료 후 상태 변경 및 SQS Message 삭제에 필요한 여유시간 60초를 추가하여 Visibility Timeout을 960초로 설정한다.
+
+```text
+AI Job 최대 처리시간 900초
++
+처리 완료 및 Message 삭제 여유 60초
+=
+Visibility Timeout 960초
+```
+
+LLM Timeout, LLM 5xx, 일시적인 Network 오류는 SQS 재전달이 아닌 AI Worker 내부에서 Retry한다.
+
+이를 통해 AI 내부 Retry와 SQS Retry가 중첩되어 LLM API 호출 횟수가 불필요하게 증가하는 것을 방지한다.
+
+최대 3회 생성 시도 이후에도 실패하면 Job을 최종 실패 처리하므로 `ChangeMessageVisibility`를 이용한 동적 Timeout 연장은 적용하지 않는다.
+
+단, AI Worker 자체가 처리 도중 종료되어 SQS Message를 삭제하지 못하면 Visibility Timeout 이후 동일 Message가 다시 전달될 수 있다.
+
+따라서 `job_id` 기반 중복 처리 방지는 필요하다.
+
+</details>
+
+---
+
+## 7-3. AI Result Queue
+
+### 최종 결정
+
+- **Queue Name:** `Audigo-AI-Result-Queue`
+- **Producer:** AI Worker
+- **Consumer:** Backend
+- **Visibility Timeout:** 초기 60초
+- **Retry:** SQS Message 재전달
+- **최대 처리 시도:** 3회
+- **Retry 횟수 판단:** `ApproximateReceiveCount`
+- **DLQ:** 미사용
+- **최종 실패:** 3회 처리 실패 시 Job 실패 처리 후 Message 삭제
+
+<details>
+<summary>상세 근거</summary>
+
+AI Worker가 생성한 여행 일정 결과는 Result Queue를 통해 Backend로 전달한다.
+
+Backend의 작업은 AI 생성과 달리 결과 검증 및 DB 저장을 중심으로 하기 때문에 AI Job Queue의 960초보다 짧은 Visibility Timeout을 사용한다.
+
+아직 실제 Backend 결과 처리시간을 측정하지 않았으므로 V1 초기값으로 60초를 설정하고 운영 이후 실제 처리시간을 기준으로 조정한다.
+
+정상 처리 시에는 Message를 삭제한다.
+
+```text
+Result Queue
+     ↓
+Backend 수신
+     ↓
+DB 저장 성공
+     ↓
+DeleteMessage
+```
+
+처리에 실패하면 Message를 삭제하지 않는다.
+
+```text
+Result Queue
+     ↓
+Backend 수신
+     ↓
+처리 실패
+     ↓
+DeleteMessage X
+     ↓
+Visibility Timeout 60초
+     ↓
+다시 처리 가능
+```
+
+Backend는 `ApproximateReceiveCount`를 이용하여 동일 Message가 몇 번 수신되었는지 확인한다.
+
+</details>
+
+---
+
+## 7-4. Retry
+
+### AI Job Retry
+
+- **Retry 위치:** AI Worker 내부
+- **최대 생성 시도:** 3회
+- **Retry 대상:** LLM Timeout, LLM 5xx, 일시적 Network 오류
+- **Retry 제외:** 재시도해도 해결되지 않는 요청 오류 및 인증 오류
+- **3회 실패 시:** Job 최종 실패
+
+### Backend Result Retry
+
+- **Retry 위치:** `Audigo-AI-Result-Queue`
+- **최대 처리 시도:** 3회
+- **Retry 대상:** DB 일시 장애, Backend 일시 오류
+- **Retry 제외:** 잘못된 Message 형식 등 재시도로 해결되지 않는 오류
+- **3회 실패 시:** Job 최종 실패 후 Message 삭제
+- **DLQ:** 미사용
+
+<details>
+<summary>상세 동작 방식</summary>
+
+### AI Retry
+
+```text
+AI Job 수신
+   ↓
+LLM 호출
+   ↓
+실패
+   ↓
+AI 내부 Retry
+   ↓
+최대 3회 시도
+   ↓
+성공 → Result Queue 전달
+실패 → Job 최종 실패
+```
+
+SQS 재전달을 정상적인 LLM Retry 방식으로 사용하지 않는다.
+
+---
+
+### Backend Result Retry
+
+```text
+Result Message
+     ↓
+Backend 수신 1회
+     ↓
+처리 실패
+     ↓
+60초 후 재전달
+     ↓
+Backend 수신 2회
+     ↓
+처리 실패
+     ↓
+60초 후 재전달
+     ↓
+Backend 수신 3회
+     ↓
+처리 실패
+     ↓
+Job 최종 실패
+     ↓
+DeleteMessage
+```
+
+Backend가 완전히 중단된 경우에는 Message를 Receive하지 않기 때문에 Retry 횟수가 증가하지 않는다.
+
+```text
+Backend DOWN
+
+Result Queue
+├─ Result A
+├─ Result B
+└─ Result C
+
+→ Queue에 그대로 대기
+
+Backend 복구
+     ↓
+대기 Message 처리
+```
+
+</details>
+
+---
+
+## 7-5. 최종 실패 처리
+
+### 최종 결정
+
+- **AI 생성 3회 실패:** Job 실패 처리
+- **Backend Result 처리 3회 실패:** Job 실패 처리
+- **사용자:** 새로운 AI 여행 일정 생성 요청 가능
+- **DLQ:** 사용하지 않음
+- **실패한 Result Message:** 삭제
+- **기존 AI 결과 복구:** 하지 않음
+
+<details>
+<summary>선택 이유 및 트레이드오프</summary>
+
+V1에서는 DLQ 생성, 모니터링, 장애 원인 확인, Redrive와 같은 별도의 운영 절차를 추가하지 않는다.
+
+일시적인 장애는 Retry를 통해 최대 3회까지 처리하고, 이후에도 정상적으로 처리되지 않는 경우 해당 Job을 최종 실패 처리한다.
+
+사용자에게는 생성 실패를 표시하고 새로운 여행 일정을 다시 생성할 수 있도록 한다.
+
+따라서 다음과 같은 트레이드오프를 허용한다.
+
+```text
+AI 생성 성공
+   ↓
+Backend 결과 처리 실패 × 3
+   ↓
+Job 최종 실패
+   ↓
+Result Message 삭제
+   ↓
+기존 AI 생성 결과 복구 X
+   ↓
+사용자 재생성
+```
+
+즉 V1에서는 **AI 생성 결과의 복구 가능성보다 Queue 운영 구조의 단순성을 우선한다.**
+
+</details>
+
+---
 
 # 8. Web
 
