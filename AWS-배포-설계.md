@@ -1247,4 +1247,34 @@ SNS Email은 초기 사용량에서는 비용 부담이 낮고, 별도 협업 �
 
 </details>
 
-# 10. 현재 구조의 한계 정의
+# 11. 현재 구조의 한계 정의
+
+이 구조는 V1의 비용과 구축 속도를 우선한 구조다. 아래 항목은 알려진 한계이며, 장애가 없다는 의미로 해석하면 안 된다.
+
+| 한계 | 현재 구조에서 발생하는 영향 | 다음 단계의 개선 방향 |
+| --- | --- | --- |
+| 단일 AZ·단일 EC2 | Backend, AI, DB 중 어느 Host 하나가 장애 나면 해당 역할 전체가 중단된다. ECS는 Task만 교체한다. | Multi-AZ, 역할별 다중 EC2, Capacity Provider 또는 Auto Scaling |
+| 단일 Task·고정 Port | Backend 배포 중 기존 Task를 먼저 내려야 하므로 짧은 중단이 발생한다. | ALB, 동적 Port, 최소 2개 Task, Rolling 또는 Blue/Green 배포 |
+| DB와 Redis의 단일 Host | DB Host 장애가 데이터·Cache 모두에 영향을 준다. | RDS, ElastiCache 또는 별도 DB Host와 복제 전략 |
+| AI Worker 동시성 1 | 평균 처리 시간이 길거나 생성 요청이 몰리면 Queue 대기가 늘어난다. | 실제 LLM 처리 시간과 API Rate Limit을 확인한 뒤 Worker 동시성·Host 수 확장 |
+| SQS Standard at-least-once | Task 종료·Ack 실패 시 LLM 호출이 중복될 수 있다. | Durable Attempt 관리, Outbox, 멱등성 강화 |
+| DLQ 미사용 | 반복 실패 또는 잘못된 Message가 Main Queue에서 반복되며 Message Retention 이후 유실될 수 있다. | DLQ, Redrive 절차, Poison Message 알림 추가 |
+| DB와 SQS 비원자성 | DB에만 남고 Queue로 전송되지 않은 Job이 생길 수 있다. | Transactional Outbox 또는 재조정 Worker |
+| Public Subnet | SG 설정 실수나 Host 취약점이 외부 노출로 이어질 수 있다. | Private Subnet, NAT 또는 VPC Endpoint, Bastion/SSM 중심 운영 |
+| 7일 로그 보관 | 장기 장애 분석과 감사 추적이 어렵다. | S3 Archive 또는 보관 기간 연장 |
+| Email 중심 알림 | 담당자가 즉시 확인하지 못하면 복구가 지연될 수 있다. | On-call 체계, ChatOps/Pager 알림, Runbook |
+| Backup 성공 검증 부족 | 실패 로그만으로는 스케줄러가 아예 실행되지 않은 상황을 완전히 감지하지 못한다. | Backup Success Dead-man Alarm, 정기 Restore Drill |
+| t4g 버스터블 성능 | 지속 CPU 사용 시 Credit과 실제 체감 성능을 확인해야 한다. | CPU Credit, CPU·Memory·Queue 지표 기반 Instance Rightsizing |
+
+## 확장 또는 재설계 판단 기준
+
+다음 조건 중 하나라도 반복되면 V2 이전이라도 구조를 재검토한다.
+
+- AI Job Queue의 가장 오래된 Message가 15분 이상이거나 대기 Message가 지속적으로 증가한다.
+- Backend·AI·DB의 CPU, Memory, Disk Alarm이 반복된다.
+- Task 교체 또는 EC2 장애로 사용자 영향이 발생하고 단일 인스턴스 복구 시간이 허용 범위를 넘는다.
+- Backup Restore를 성공적으로 수행하지 못하거나 Data Volume 장애가 발생한다.
+- API 5xx 또는 Result Queue 지연이 반복된다.
+- Public Subnet, Public Image, Secret 접근 방식이 보안 요구사항을 만족하지 못한다.
+
+V1 운영에서 얻은 실제 RPS, LLM 처리 시간, Queue 대기 시간, CPU·Memory 최대 사용률, DB 용량, 장애 복구 시간을 근거로 다음 단계의 인프라를 결정한다. 이 문서의 예상 수치만으로 Auto Scaling이나 고가용성 구조를 미리 확정하지 않는다.
