@@ -279,7 +279,7 @@ V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때�
 | Architecture | `arm64` | 3대 기준 월 $22.77 절감 |
 | AMI | ECS-optimized Amazon Linux 2023 arm64 | Docker + ECS Agent 사전 설치 |
 | Launch Type | ECS on EC2 | 운영 복잡도 감소 |
-| Network Mode | `awsvpc` | Task 단위 보안그룹 부여 가능 |
+| Network Mode | bridge | 단일 Host·단일 Task 구조 |
 | AZ | `ap-northeast-2a` | AZ 이중화 미적용 |
 | Subnet | Public Subnet | NAT·Bastion 비용 삭제 |
 
@@ -371,7 +371,8 @@ SerialGC를 채택한다.
 |---|---|
 | `worker_processes auto` | vCPU 수(2)에 맞춰 자동 설정. 프로세스당 메모리가 수 MB라 부담이 없다 |
 | `proxy_read_timeout 60s` | SSE로 잡 진행 상황을 푸시할 경우 3600s로 늘리고 `proxy_buffering off`를 함께 걸어야 한다. 기본 60초는 SSE 연결을 끊고, 버퍼링이 켜져 있으면 이벤트가 즉시 전달되지 않는다 → 개발팀과 SSE 도입 여부 확인 필요 |
-| `proxy_pass 127.0.0.1:8080` | 같은 Task의 컨테이너는 ENI를 공유하므로 `localhost`로 통신한다 |
+| `links: ["spring-boot"]` | `bridge` Network Mode에서 같은 Task의 Nginx가 Spring Boot 컨테이너 이름으로 접근할 수 있도록 연결 |
+| `proxy_pass http://spring-boot:8080` | Nginx와 Spring Boot는 서로 다른 컨테이너이므로 `localhost`가 아닌 Container Link 이름을 통해 통신 |
 
 </details>
 
@@ -1175,18 +1176,30 @@ AI Worker의 `AI_JOB_FAILED` 로그는 내부 Retry를 모두 사용한 뒤 최�
 ### 최종 결정
 
 - Backend, MySQL, Redis는 ECS Task Definition에 Container Health Check를 설정한다.
+- Backend와 FastAPI는 HTTP Health Endpoint를 이용하여 상태를 확인한다.
+- AI Worker는 HTTP Server가 아니므로 Heartbeat 파일의 갱신 여부를 이용하여 상태를 확인한다.
 - Health Check가 `retries: 3`회 실패하면 ECS가 Task를 비정상 상태로 판단한다.
 - ECS Service는 `desiredCount: 1`을 유지하도록 설정해 중단되거나 비정상인 Task를 교체한다.
-- AI Worker는 HTTP Health Check 대신 Task 중단 이벤트와 SQS 대기 시간으로 상태를 확인한다.
 
 <details>
 <summary>상세 근거</summary>
 
-`StatusCheckFailed`는 EC2 Host 장애를 확인하는 지표이며, Container Health Check 실패나 ECS Task 재시작 횟수를 의미하지 않는다.
+Backend와 FastAPI는 HTTP 요청을 처리하는 Application이므로 각각 Health Endpoint를 통해 Process가 정상적으로 요청을 처리할 수 있는지 확인한다.
 
-Backend, MySQL, Redis는 Container Health Check 실패 후 ECS Service가 대체 Task를 실행하도록 구성한다.
+Health Check에는 LLM API 등 외부 서비스 상태를 포함하지 않는다. 외부 API 장애를 Application 자체 장애로 판단하면 정상적인 Container가 반복적으로 재시작될 수 있기 때문이다.
 
-AI Worker는 SQS를 Long Polling하는 Worker이므로 별도 HTTP Health Endpoint를 강제하지 않는다. 대신 Worker가 중단되면 Task 중단 이벤트로, 실행 중이지만 처리하지 못하면 SQS Message 대기 시간으로 감지한다.
+AI Worker는 SQS를 Long Polling하는 Worker이므로 별도의 HTTP Endpoint를 만들지 않는다.
+
+대신 Worker가 정상적으로 Polling Loop를 실행하고 있을 때 Heartbeat 파일을 주기적으로 갱신하도록 하고, 일정 시간 동안 파일이 갱신되지 않으면 Container Health Check가 실패하도록 구성한다.
+
+다만 Container Health Check는 Worker Process 자체의 상태를 확인하는 용도이다.
+
+실제로 AI 작업 처리가 지연되고 있는지는 다음 SQS 지표를 함께 확인한다.
+
+대기 Message 수
+가장 오래 대기한 Message 시간
+
+따라서 AI 영역에서는 FastAPI HTTP Health Check + AI Worker Heartbeat Health Check + SQS 처리 지연 모니터링을 함께 사용한다.
 
 </details>
 
