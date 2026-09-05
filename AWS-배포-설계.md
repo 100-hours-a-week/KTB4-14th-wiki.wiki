@@ -1015,7 +1015,32 @@ Vercel Hobby 플랜은 무료이지만 비상업적 개인 용도로 제한된�
 
 </details>
 
+# 9. Secret / Configuration 관리
 
-# 9. Monitoring / Logging / Alarm
+Secret은 Source Code와 Git Repository에 저장하지 않는다.
+
+운영 환경의 Secret은 AWS Secrets Manager에 저장한다. ECS는 Task가 시작될 때 필요한 Secret을 한 번에 가져와 각 컨테이너의 환경변수로 주입한다.
+
+## 9-1. 최종 결정
+
+- **Secret 저장 위치:** AWS Secrets Manager
+- **Secret 주입 방식:** ECS Task 시작 시 컨테이너 환경변수로 주입
+- **접근 제어:** ECS Task Execution Role에 필요한 Secret 접근 권한만 부여
+- **로컬 개발:** `.env` 사용, Git에 저장하지 않음
+- **CI/CD:** GitHub Actions에는 운영 Secret을 저장하지 않음
+
+## 9-2. ECS Task별 주입 Secret
+
+| ECS Task | 주입 Secret |
+| --- | --- |
+| Backend | DB Username, DB Password, Redis Password, JWT Secret, OAuth Client Secret, Kakao REST API Key |
+| AI Worker | LLM API Key |
+| 해당 기능을 호출하는 Task | 기타 외부 API Key |
+
+DB Host, DB Port, Redis Host, SQS Queue URL, AWS Region, LLM Model 이름 등은 Secret이 아닌 설정값이므로 일반 환경변수로 관리한다.
+
+Secret 값이 변경되면 ECS Service를 새로 배포하여 변경된 값을 가진 Task를 실행한다.
+
+# 10. Monitoring / Logging / Alarm
 
 # 10. 현재 구조의 한계 정의
