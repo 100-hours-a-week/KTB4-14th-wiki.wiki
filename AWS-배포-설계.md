@@ -946,6 +946,33 @@ V1 운영 후 Queue Backlog 또는 가장 오래 대기한 Message 시간이 지
 
 ***
 
+## 7-7. Message 삭제 시점
+
+AI Worker는 `Audigo-AI-Job-Queue`의 Message를 처리하고, 생성 결과는 `Audigo-AI-Result-Queue`를 통해 Backend에 전달한다.
+
+### 최종 결정
+
+* **AI Job Queue Message Delete 시점:**
+  LLM 응답 검증과 Result Queue 전송이 모두 성공한 직후
+
+* **Result Queue Message Delete 시점:**
+  Backend의 DB 저장과 Job 상태 변경이 성공한 직후
+
+<details>
+<summary>상세 근거</summary>
+
+AI Worker는 DB에 직접 결과를 저장하지 않으므로, DB 저장 완료를 Job Queue Message 삭제 기준으로 사용할 수 없다.
+
+또한 LLM 응답만 받은 뒤 Job Queue Message를 삭제하면, 이후 Result Queue 전송이 실패했을 때 Backend는 생성 결과를 받지 못한다. 따라서 AI Worker는 생성 결과 또는 최종 실패 상태를 Result Queue에 성공적으로 전송한 뒤 Job Queue Message를 삭제한다.
+
+LLM 호출, 결과 검증 또는 Result Queue 전송에 실패한 경우에는 Job Queue Message를 삭제하지 않는다. 이후 Visibility Timeout이 만료되면 해당 Job은 다시 처리된다.
+
+Result Queue Message는 Backend가 DB에 여행 일정과 Job 상태를 저장한 뒤 삭제한다. DB 저장에 실패하면 Message를 삭제하지 않아 재처리할 수 있다.
+
+SQS는 동일 Message를 중복 전달할 수 있으므로, Backend는 `job_id`를 기준으로 동일 결과가 중복 저장되지 않도록 멱등 처리한다.
+
+</details>
+
 
 # 8. Web
 
