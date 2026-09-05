@@ -1043,4 +1043,208 @@ Secret 값이 변경되면 ECS Service를 새로 배포하여 변경된 값을 �
 
 # 10. Monitoring / Logging / Alarm
 
+V1에서는 Prometheus, Loki, Grafana 같은 별도 모니터링 서버를 구축하지 않는다.
+
+Backend, AI Worker, MySQL, Redis는 모두 **ECS on EC2**로 실행하고, Amazon CloudWatch 기반으로 로그 확인·장애 감지·이메일 알림을 구성한다.
+
+V1은 다중 인스턴스 고가용성보다 비용을 우선한다. 따라서 장애를 빠르게 발견하고 복구할 수 있도록 필요한 지표와 알림만 수집한다.
+
+---
+
+## 10-1. 최종 결정
+
+- **모니터링 플랫폼:** Amazon CloudWatch
+- **컨테이너 로그 수집:** ECS Task의 `awslogs` Log Driver
+- **EC2 Host Memory / Disk 수집:** CloudWatch Agent를 ECS `DAEMON` Service로 배포
+- **로그 보관 기간:** 7일
+- **EC2 및 서비스 지표 알림:** CloudWatch Alarm
+- **ECS Task 중단 알림:** EventBridge `ECS Task State Change`
+- **알림 방식:** Amazon SNS Email
+- **SNS Topic:** `Audigo-Alert-Topic`
+- **알림 수신자:** Cloud 담당자 2명
+- **Container Insights Enhanced / EC2 Detailed Monitoring:** V1 미사용
+
+<details>
+<summary>상세 근거</summary>
+
+V1은 Backend, AI Worker, DB/Redis를 각각 단일 EC2에서 실행한다. 비용은 낮지만 각 EC2와 ECS Task가 장애 지점이 될 수 있다.
+
+따라서 인스턴스를 이중화하는 대신, 자원 부족·Task 중단·Queue 적체·백업 실패를 빠르게 확인하고 복구하는 방식으로 운영한다.
+
+</details>
+
+---
+
+## 10-2. 수집 대상 및 지표
+
+| 대상 | 수집 지표 또는 로그 | 목적 |
+| --- | --- | --- |
+| Backend EC2 | CPU, Memory, Disk, Status Check | 서버 자원 부족 및 EC2 장애 확인 |
+| AI EC2 | CPU, Memory, Disk, Status Check | AI Worker 실행 환경 확인 |
+| DB EC2 | CPU, Memory, DB Data Disk, Status Check | DB 서버 및 저장 공간 부족 확인 |
+| Backend | API 5xx, 요청 로그 | API 오류 확인 |
+| AI Worker | 최종 실패 Job, 처리 로그 | AI 생성 실패 확인 |
+| SQS | 대기 Message 수, 가장 오래 대기한 Message 시간 | Worker 또는 Backend 처리 지연 확인 |
+| MySQL / Redis | Error Log, Task 중단 | DB 및 Cache 장애 확인 |
+| Backup | 성공 / 실패 로그 | 데이터 복구 가능 여부 확인 |
+
+### 최종 결정
+
+- EC2 CPU는 기본 `CPUUtilization` 지표를 사용한다.
+- EC2 Memory와 Disk는 CloudWatch Agent의 `mem_used_percent`, `disk_used_percent`를 사용한다.
+- DB Disk는 MySQL 데이터가 저장되는 EBS Mount Point를 기준으로 수집한다.
+- MySQL Connection, Slow Query, Redis 내부 Memory는 V1에서 지속 수집하지 않는다.
+
+<details>
+<summary>상세 근거</summary>
+
+EC2 기본 지표에는 CPU와 Status Check가 포함되지만 Memory와 Disk 사용률은 포함되지 않는다.
+
+CloudWatch Agent를 ECS `DAEMON` Service로 배포하면 ECS Cluster에 등록된 각 EC2에서 Agent Task가 하나씩 실행된다. 따라서 EC2마다 SSH로 Agent를 직접 설치하지 않는다.
+
+V1에서는 필요한 Host Memory와 Disk 지표만 수집해 Custom Metric 수와 비용을 제한한다.
+
+</details>
+
+---
+
+## 10-3. Logging
+
+| 대상 | CloudWatch Log Group | 보관 기간 |
+| --- | --- | --- |
+| Backend ECS Task | `/audigo/backend` | 7일 |
+| AI ECS Task | `/audigo/ai` | 7일 |
+| MySQL ECS Task | `/audigo/mysql` | 7일 |
+| Redis ECS Task | `/audigo/redis` | 7일 |
+| Backup Task 또는 Script | `/audigo/backup` | 7일 |
+
+### 최종 결정
+
+- 모든 ECS Task는 `awslogs` Log Driver를 사용한다.
+- 일반 로그는 `stdout`, 오류 로그는 `stderr`로 출력한다.
+- Backend와 AI Worker는 구조화 로그를 출력한다.
+- MySQL과 Redis Error Log도 CloudWatch Logs로 전송한다.
+- Secret, Password, Token, API Key, 요청 Body 전체, LLM 원문 응답은 로그에 기록하지 않는다.
+
+<details>
+<summary>로그 항목 기준</summary>
+
+Backend 로그에는 아래 정보를 포함한다.
+
+```text
+request_id
+method
+path
+status
+duration_ms
+error_code
+```
+
+AI Worker 로그에는 아래 정보를 포함한다.
+
+```text
+job_id
+event
+status
+attempt
+duration_ms
+error_code
+```
+
+AI Worker의 `AI_JOB_FAILED` 로그는 내부 Retry를 모두 사용한 뒤 최종 실패한 경우에만 기록한다.
+
+</details>
+
+---
+
+## 10-4. ECS Health Check 및 복구
+
+### 최종 결정
+
+- Backend, MySQL, Redis는 ECS Task Definition에 Container Health Check를 설정한다.
+- Health Check가 `retries: 3`회 실패하면 ECS가 Task를 비정상 상태로 판단한다.
+- ECS Service는 `desiredCount: 1`을 유지하도록 설정해 중단되거나 비정상인 Task를 교체한다.
+- AI Worker는 HTTP Health Check 대신 Task 중단 이벤트와 SQS 대기 시간으로 상태를 확인한다.
+
+<details>
+<summary>상세 근거</summary>
+
+`StatusCheckFailed`는 EC2 Host 장애를 확인하는 지표이며, Container Health Check 실패나 ECS Task 재시작 횟수를 의미하지 않는다.
+
+Backend, MySQL, Redis는 Container Health Check 실패 후 ECS Service가 대체 Task를 실행하도록 구성한다.
+
+AI Worker는 SQS를 Long Polling하는 Worker이므로 별도 HTTP Health Endpoint를 강제하지 않는다. 대신 Worker가 중단되면 Task 중단 이벤트로, 실행 중이지만 처리하지 못하면 SQS Message 대기 시간으로 감지한다.
+
+</details>
+
+---
+
+## 10-5. Alarm 및 이메일 알림
+
+- **SNS Topic:** `Audigo-Alert-Topic`
+- **수신자:** Cloud 담당자 2명
+- **CloudWatch Alarm 상태:** `ALARM`, `OK`
+- **ECS Task 중단:** `STOPPED` 이벤트 발생 시 Email 전송
+
+| 대상 | 지표 | Alarm 조건 | Alarm 수 |
+| --- | --- | --- | ---: |
+| Backend / AI / DB EC2 | CPU 사용률 | 80% 초과, 15분 지속 | 3 |
+| Backend / AI / DB EC2 | Memory 사용률 | 80% 초과, 15분 지속 | 3 |
+| Backend / AI / DB EC2 | Disk 사용률 | 80% 초과, 15분 지속 | 3 |
+| Backend / AI / DB EC2 | `StatusCheckFailed` | 1 이상, 5분 지속 | 3 |
+| Backend | API 5xx 수 | 5회 이상, 5분 | 1 |
+| AI Worker | AI Job 최종 실패 수 | 1회 이상, 5분 | 1 |
+| AI Job Queue | 대기 Message 수 | 3개 이상, 15분 지속 | 1 |
+| AI Job Queue | 가장 오래 대기한 Message 시간 | 15분 이상 | 1 |
+| Result Queue | 가장 오래 대기한 Message 시간 | 5분 이상 | 1 |
+| Backup | Backup 실패 수 | 1회 이상 | 1 |
+
+- **총 CloudWatch Alarm 수:** 18개
+- **ECS Task 중단 알림:** CloudWatch Alarm이 아닌 EventBridge에서 SNS Email로 전송
+
+<details>
+<summary>ECS Task 중단 알림 기준</summary>
+
+Backend, AI Worker, MySQL, Redis Task가 중단되면 EventBridge가 `ECS Task State Change` 이벤트를 수신하고 SNS Topic으로 이메일을 전송한다.
+
+```text
+ECS Task STOPPED
+        ↓
+EventBridge
+        ↓
+SNS Topic
+        ↓
+담당자 Email
+```
+
+Container Health Check의 `retries: 3`은 Health Check 재시도 횟수이며, “Task가 3회 재시작된 뒤 알림”을 의미하지 않는다.
+
+V1에서는 단일 Task 구조이므로 Task가 실제로 중단되면 즉시 알림을 받는다. 배포 과정에서도 기존 Task 종료 알림이 발생할 수 있으므로 이메일의 `stoppedReason`을 확인한다.
+
+</details>
+
+---
+
+## 10-6. 비용 관리
+
+### 최종 결정
+
+- Prometheus, Loki, Grafana 서버는 구축하지 않는다.
+- Container Insights Enhanced와 EC2 Detailed Monitoring은 사용하지 않는다.
+- Host Memory와 Disk는 필요한 지표만 수집한다.
+- CloudWatch Logs 보관 기간은 7일로 제한한다.
+- Debug 로그, 요청 Body, LLM 원문 응답, 전체 SQL Query는 기록하지 않는다.
+- CloudWatch Alarm은 18개만 운영하고, 운영 후 Billing에서 사용량을 확인한다.
+
+<details>
+<summary>상세 근거</summary>
+
+CloudWatch Logs, Custom Metric, Alarm은 사용량에 따라 비용이 발생할 수 있다.
+
+V1에서는 수집 지표와 로그 보관 기간을 제한해 비용을 관리한다. 비용이 예상보다 높으면 로그 레벨, 로그 보관 기간, Custom Metric 수를 우선 조정한다.
+
+SNS Email은 초기 사용량에서는 비용 부담이 낮고, 별도 협업 도구를 도입하지 않아도 빠르게 구축할 수 있으므로 V1 알림 채널로 사용한다.
+
+</details>
+
 # 10. 현재 구조의 한계 정의
