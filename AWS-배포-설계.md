@@ -1,20 +1,33 @@
 > 이 페이지에서는 [[CSP 결정하기|CSP-결정하기]]에서 결정된 CSP인 AWS에 대해서 어떤 전략을 통해 어떤 전략으로 인프라를 구성할 지 정의한다.
 
 # 최종 AWS 구성
-| 영역 | 최종 결정 | 핵심 근거 |
+
+## 0. 설계 범위와 전제
+
+- 대상 서비스: 국내 여행 일정 생성 및 조회 서비스 Audigo V1
+- 운영 기간 및 비용 목표: 초기 2주 운영, 전체 클라우드 비용 100,000원 이내
+- 예상 규모: MAU 최대 약 3,730명, 평균 DAU 약 310명
+- 예상 피크: 약 1.13 RPS. 실제 측정값이 아니라 초기 사이징을 위한 가정이다.
+- 가용성 방향: Multi-AZ·다중 인스턴스 대신 단일 구성요소를 빠르게 감지하고 복구한다.
+- 제외 범위: Auto Scaling, ALB, NAT Gateway, Private Subnet, Multi-AZ, 별도 Prometheus/Loki/Grafana 서버
+
+## 최종 구조
+
+| 영역 | 최종 결정 | 핵심 이유 |
 | --- | --- | --- |
-| Region | ap-northeast-2 (Seoul) | 주요 사용자가 한국에 위치 |
-| VPC | Custom VPC | 초기 구축 부담은 작고 운영 후 이전 비용은 큼 |
-| VPC CIDR | 10.10.0.0/16 | 주소 관리 및 향후 Subnet 구분 용이 |
-| Subnet | Public Subnet | 외부 API 통신 필요 + NAT 비용/복잡도 회피 |
-| VM | ECS | 현재 규모에서 비용과 운영 복잡도 적합 |
-| Backend | 별도 EC2 (Srping Boot + Nginx) | 낮은 운영 복잡도와 빠른 배포에 적합 |
-| AI | 별도 EC2 (Fast API) | 장기 작업과 Backend 장애 영향 분리 |
-| DB | 별도 EC2 (MySQL + Redis) | 현재 규모에서 관리형 서비스 대비 비용 절감 |
-| Queue | SQS | AI Job 유실 방지 및 재시도 |
-| Registry | Docker Hub | 빠른 배포와 비용 절감 |
-| Web | S3+Cloudfront | 초기 구축 후 간단한 배포 파이프라인 구축 |
-| Monitoring | CloudWatch + Alarm | 자체 모니터링 스택 구축 부담 완화 및 효율적인 모니터링 |
+| Region | `ap-northeast-2` (Seoul) | 주요 사용자가 국내에 있고 운영·지원 대상과 가깝다. |
+| VPC | Audigo-VPC, `10.10.0.0/16` | 서비스 전용 네트워크를 처음부터 분리한다. |
+| Subnet | Public Subnet 1개, `10.10.1.0/24`, `ap-northeast-2a` | NAT Gateway 없이 EC2와 컨테이너가 외부 API·이미지를 사용할 수 있게 한다. |
+| Compute | ECS on EC2, 역할별 EC2 3대 | Backend, AI, DB 장애와 자원 사용을 분리한다. |
+| Task 네트워크 | `bridge` + 고정 Host Port | NAT 없는 Public Subnet에서 동작하며, 단일 Host·단일 Task 구성에 맞는다. |
+| Backend | Nginx + Spring Boot Task | TLS 종료와 API 처리를 하나의 Backend Host에서 수행한다. |
+| AI | SQS Long Polling AI Worker Task 1개 | Backend와 HTTP로 직접 통신하지 않고 비동기 생성 작업을 처리한다. |
+| DB | MySQL Service + Redis Service, 동일 DB EC2 | 데이터와 캐시를 분리된 Task로 복구하되 초기 비용을 낮춘다. |
+| Queue | SQS Standard Queue 2개 | AI 요청과 결과 저장을 분리하고 재처리 기반을 확보한다. |
+| Registry | Docker Hub Public Registry | 초기 배포 속도와 비용을 우선한다. |
+| Web | Vercel | Git Push 기반 Preview·Production 배포를 사용한다. |
+| Secret | AWS Secrets Manager | 이미지와 저장소에 비밀값을 남기지 않는다. |
+| Monitoring | CloudWatch, EventBridge, SNS Email | 별도 모니터링 서버 없이 장애를 감지한다. |
 
 # 1. Region
 - [한국 서빙 P50 기준](https://www.cloudping.co/)
