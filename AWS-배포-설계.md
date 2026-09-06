@@ -550,6 +550,9 @@ redis          512 shares  →  25%  = 0.5 vCPU     ← 필요량 0.001 vCPU
 | Type | Port | Source | 이유 |
 | -- | -- | -- | -- |
 | HTTPS | 443 | 0.0.0.0/0 | 사용자에게 서빙하기 위해서 |
+| HTTP | 80 | 0.0.0.0/0 | 인증서 갱신을 위해서 |
+
+- HTTP는 사용자 접근 시 HTTPS로 리다이렉트 추가 필요
 
 ## 6-3. DB
 - 이름 : DB-SG
@@ -557,8 +560,8 @@ redis          512 shares  →  25%  = 0.5 vCPU     ← 필요량 0.001 vCPU
 | Type | Port | Source | 이유 |
 | -- | -- | -- | -- |
 | 사용자 정의 TCP | 3306 | backend-SG | Spring Server가 데이터 저장을 할 수 있도록 |
-| 사용자 정의 TCP | 3306 | AI-SG | AI가 데이터 저장을 할 수 있도록 |
 
+- AI 결과값은 SQS 를 통해 저장되기 때문에 열어줄 필요가 없음
 
 ## 6-4. AI
 - 이름 : AI-SG
@@ -572,10 +575,19 @@ redis          512 shares  →  25%  = 0.5 vCPU     ← 필요량 0.001 vCPU
 - SQS는 VPC 내부 리소스가 아닌 리전 단위 관리형 서비스로, HTTPS API 호출로 동작한다. 따라서 인바운드 보안그룹 설정 대상이 아니고 아웃바운드 443만 필요하다.
 - 접근 제어는 보안그룹이 아닌 IAM 정책과 Queue Policy로 수행한다.
 
+**Job Queue**
+
 | 대상 | 역할 | 필요 권한 |
 | -- | -- | -- |
-| Backend | Producer | sqs:SendMessage, sqs:ReceiveMessage, sqs:DeleteMessage |
-| AI | Consumer | sqs:SendMessage, sqs:ReceiveMessage, sqs:DeleteMessage |
+| Backend | Producer | sqs:SendMessage |
+| AI | Consumer | sqs:ReceiveMessage, sqs:DeleteMessage, sqs:ChangeMessageVisibility |
+
+**Result Queue**
+
+| 대상 | 역할 | 필요 권한 |
+| -- | -- | -- |
+| AI | Producer | sqs:SendMessage |
+| Backend | Consumer | sqs:ReceiveMessage, sqs:DeleteMessage, sqs:ChangeMessageVisibility |
 
 # 7. Queue
 
