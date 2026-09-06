@@ -134,6 +134,8 @@ deploy |
 
 <br />
 
+[API 명세서 구글 스프레드 시트](https://docs.google.com/spreadsheets/d/1TzLjPrQyFacu3QHNvTs71D12u_Yt2-N8eZ9KSzThijs/edit?pli=1&gid=1377213496#gid=1377213496)
+
 ## 배포 환경 및 CI/CD 파이프라인
 > 관련 구성 및 파이프라인 설명 작성
 
