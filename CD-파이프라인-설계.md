@@ -403,37 +403,24 @@ O --> J
 
 Backend는 신규 Task가 실행된 뒤 다음 항목을 확인한다.
 
-## ECS Task
+#### ECS Task
+- RUNNING
 
-```text
-RUNNING
-```
+#### Container Health Check
+- HEALTHY
 
-## Container Health Check
-
-```text
-HEALTHY
-```
-
-## HTTP Health Check
-
-```text
-GET /health
-
-HTTP 200
-```
+#### HTTP Health Check
+- GET /health HTTP 200
 
 Application 내부 Health Check에는 외부 API 상태를 포함하지 않는다.
 
 외부 서비스의 일시적인 장애 때문에 정상적인 Backend Container가 재시작되는 것을 막기 위해서다.
 
-## Smoke Check
+#### Smoke Check
 
 배포 후 GitHub Actions에서 Backend의 공개 HTTPS Endpoint를 호출한다.
 
-```text
-https://<Backend Domain>/health
-```
+`https://<Backend Domain>/health`
 
 이를 통해 Application Process뿐 아니라 실제 외부 요청이 Backend까지 도달할 수 있는지도 확인한다.
 
