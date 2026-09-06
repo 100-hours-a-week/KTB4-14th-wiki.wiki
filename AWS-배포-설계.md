@@ -262,14 +262,14 @@ V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때�
 **AI**
 
 - CPU는 RPS가 적어 계산에서 제외한다.
-- MEM은 Python runtime, 슬롯 버퍼, 단편화, 저장 워커 컨테이너, OS, Docker 를 고려해 1.36 GB가 필요하다고 도출했다.
+- MEM은 Python runtime(워커 포함), 슬롯 버퍼, 단편화, OS, Docker 를 고려해 1.2 GB가 필요하다고 도출했다.
 
 **DB**
 
 - CPU는 MySQL에서 평상시 API 호출에서 0.09, 백업 시 1 / Redis에서 설정되는 1 을 합산해 vCPU 2가 필요하다고 도출했다.
 - MEM은 버퍼 풀, Redis maxmemory, OS, Docker를 고려해 1.80 GB가 필요하다고 도출했다.
 
-**최종 스택**
+**최종 스펙**
 - 백엔드, AI는 Agent를 추가해도 메모리 여유가 있어서 서비스 운영 시 여유분이 고려된다. -> small
 - DB는 Agent를 추가하면 메모리가 거의 한계로 다다르기 때문에 느려질 수 있다. -> medium
 
@@ -288,6 +288,7 @@ V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때�
 | Subnet | Public Subnet 통일 | NAT·Bastion 비용 삭제 |
 
 ## 5-3. 컨테이너 별 제한 사항 및 설정
+
 > 해당 부분은 [[각 VM의 스펙|AWS-배포-설계#5-2.-각-VM의-스펙-결정하기]]에서 계산했던 인스턴스 공통사항을 바탕으로 정리한다. <br>
 > 더불어 각 컨테이너에 설정해야하는 사항에 대해 정리한다.
 
@@ -405,7 +406,7 @@ SerialGC를 채택한다.
 mysqld       1,024 shares  →  50%  = 1.0 vCPU
 backup Task    256 shares  →  12%  = 0.25 vCPU
 redis          512 shares  →  25%  = 0.5 vCPU     ← 필요량 0.001 vCPU
-                            (Redis 미사용분은 mysqld·backup이 흡수)
+                            (Redis 미사용분은 mysqld·backup이 사용)
 ```
 
 - Redis에 512 shares를 주는 이유는 사용량이 아니라 굶지 않는 보장이다. 필요량은 0.001 vCPU지만, 백업이 CPU를 100% 태우는 동안에도 폴링이 즉시 응답해야 한다. 가중치를 낮게 주면 응답 지연이 사용자에게 노출된다.
@@ -440,7 +441,6 @@ redis          512 shares  →  25%  = 0.5 vCPU     ← 필요량 0.001 vCPU
 | Placement Constraint `attribute:role == db` | 다른 인스턴스로 배치되면 `/data`가 없어 빈 디렉터리에 새 DB를 초기화함 |
 | `essential = true`, `stopTimeout = 120`, `startPeriod = 60`, healthCheck = `mysqladmin ping`, 로그 = `/ecs/audigo-db` | 헬스체크와 로그 보관 설정 |
 
-
 **Redis MEM 계산**
 
 | 항목 | 크기 | 대응 옵션 |
@@ -459,31 +459,28 @@ redis          512 shares  →  25%  = 0.5 vCPU     ← 필요량 0.001 vCPU
 | `requirepass` | Redis는 기본적으로 인증이 없다. public subnet에 배치하므로 보안그룹 설정 실수 한 번이 데이터 전량 노출로 직결된다. 값은 SSM Parameter Store에서 주입 |
 | `save ""` / `appendonly no` | 영속화 비활성화. 잡 상태 원본은 MySQL, 결과는 S3, 작업 소유권은 SQS에 있으므로 Redis는 캐시 역할만 한다. 영속화를 켜면 fork COW로 메모리가 최대 2배까지 늘어 512 MiB 리밋에서 위험해진다 |
 | `rename-command` | 자격증명이 유출되어도 전체 삭제와 설정 변경을 막는다 |
-| `essential = false`, `stopTimeout = 30`, `startPeriod = 10`, healthCheck = `redis-cli -a $REDIS_PASSWORD --no-auth-warning ping` | 헬스체크 설정 |
+| `essential = true`, `stopTimeout = 30`, `startPeriod = 10`, healthCheck = `redis-cli -a $REDIS_PASSWORD --no-auth-warning ping` | 🔴 **`essential = false`에서 변경.** ECS는 비필수 컨테이너가 죽어도 Task를 교체하지 않으므로, Redis만 죽은 채 Task가 healthy로 남는다. 세션 검증이 전체 요청의 80%를 차지하므로 이 상태는 사실상 전면 장애다 |
 
 </details>
 
 ## 5-3-4. AI
 
-- FastAPI, AI Worker 컨테이너와 ECS Agent를 고려해 최종적으로 `t4g.small`을 이용한다.
+- 인바운드 HTTP 서버가 없는 단일 워커 컨테이너와 ECS Agent를 고려해 최종적으로 `t4g.small`을 이용한다.
 
 **자원 상한**
 
 | 컨테이너 | `cpu` | `memoryReservation` | `memory` | 비율 |
 |---|---:|---:|---:|---|
-| `fastapi` | 1,024 | 480 MiB | 640 MiB | CPU 2 |
-| `ai-worker` | 512 | 384 MiB | 512 MiB | CPU 1 |
-| Task 합계 | 1,536 | 864 MiB | 1,152 MiB | |
-| 인스턴스 여유 | 512 | | 278 MiB | CPU 25% / MEM 19% |
-
-- CPU는 경쟁 시 배분 비율로서 FastAPI : Worker = 2 : 1 이다.
+| `ai-worker (Fast API)` | 1,024 | 640 MiB | 832 MiB | — |
+| Task 합계 | 1,024 | 640 MiB | 832 MiB | |
+| 인스턴스 여유 | 1,024 | | 598 MiB | CPU 50% / MEM 42% |
 
 <details>
 <summary>CPU 배분의 근거</summary>
 
-- GIL 때문에 Python 프로세스는 1코어만 쓴다. FastAPI에 1,024 shares(= 1 vCPU 상당) 이상은 낭비다.
-- Worker 512는 S3 read → DB INSERT만 하므로 CPU 소모가 미미하다. 다만 큐 폴링이 멈추면 작업이 적체되므로 굶지 않을 만큼은 확보한다.
-- 인스턴스 여유 512는 다른 VM과 달리 필수가 아니다. 백엔드는 마이그레이션 Task, DB는 백업 Task를 위해 남겼지만 AI에는 예정된 일회성 Task가 없다. DLQ 재처리 Task를 나중에 돌릴 경우를 위한 여유로 남긴다.
+- GIL 때문에 Python 프로세스는 1코어만 쓴다. 단일 프로세스이므로 1,024 shares(= 1 vCPU 상당) 이상은 원리적으로 낭비다. 저장 로직을 스레드풀로 분리해도 스레드는 GIL을 공유하므로 이 상한은 변하지 않는다.
+- 인스턴스 여유 1,024은 다른 VM과 달리 필수가 아니다. 백엔드는 마이그레이션 Task, DB는 백업 Task를 위해 남겼지만 AI에는 예정된 일회성 Task가 없다. DLQ 재처리 Task를 나중에 돌릴 경우를 위한 여유로 남긴다.
+- 여유가 CPU 50% / MEM 42%로 크지만, 이는 `t4g.micro`(Task 가용 약 459 MiB)에 실사용 609 MiB가 들어가지 않아 계단을 올린 결과이다.
 - CPU 하드 캡은 컨테이너 단위로 걸 수 없다. `cpu`는 상대 가중치이므로 여유가 있으면 초과 사용하며, 이는 의도한 동작이다.
 
 </details>
@@ -491,76 +488,38 @@ redis          512 shares  →  25%  = 0.5 vCPU     ← 필요량 0.001 vCPU
 <details>
 <summary>구체적인 MEM 계산과 필요한 설정</summary>
 
-**Fast API MEM 계산**
-
-| 항목 | 크기 | 대응 옵션 |
-|---|---:|---|
-| Python 런타임 RSS | 307 MiB | — |
-| 슬롯 버퍼 (3 × 1MB) | 3 MiB | `MAX_CONCURRENT_JOBS=3` |
-| 단편화 ×1.5 (glibc arena 미반환) | 155 MiB | `MALLOC_ARENA_MAX=2` |
-| 실사용 추정 | 465 MiB | |
-| 여유 (스파이크 흡수) | 175 MiB | |
-
-**계산에 맞추기 위해 필요한 설정**
-
-| 옵션 | 근거 |
-|---|---|
-| `memory = 640` (하드 리밋) | **Python에는 JVM의 `-Xmx`에 해당하는 옵션이 없다.** 프로세스가 스스로를 제한할 수단이 없으므로 컨테이너 하드 리밋이 유일한 방어선이며, 초과 시 경고 없이 OOM Kill된다 |
-| `MALLOC_ARENA_MAX=2` | glibc는 스레드마다 malloc arena를 만들고 해제한 메모리를 OS에 반환하지 않아 RSS가 계속 늘어난다. 2로 제한하면 **단편화 계수 ×1.5를 실측에서 낮출 수 있다** |
-| `MAX_CONCURRENT_JOBS=3` | 슬롯 버퍼 3 MiB의 근거. 슬롯당 약 1MB(프롬프트 12KB + 응답 버퍼 8KB + Python 객체 오버헤드) |
-| `PYTHONDONTWRITEBYTECODE=1` | `.pyc` 생성을 막는다. 컨테이너는 매번 새로 생성되므로 캐시가 재사용되지 않고 디스크만 차지한다 |
-
-**fastapi 추가 설정**
-
-| 옵션 | 근거 |
-|---|---|
-| `ulimits nofile 65535` | 슬롯 수 = 아웃바운드 소켓 수다. **CPU·메모리에 여유가 있어도 슬롯이 FD 고갈로 직렬화**되어 처리량이 붕괴한다 |
-| `linuxParameters.initProcessEnabled: true` | uvicorn이 자식 프로세스를 만들 때 좀비가 남는다. PID 1이 신호를 전달하지 않으면 **SIGTERM이 워커에 도달하지 않아 종료 처리가 무력화된다** |
-| `PYTHONUNBUFFERED=1` | 미설정 시 stdout이 버퍼링되어 `awslogs` 수집이 지연되고, **크래시 시 마지막 로그가 유실된다.** 장애 원인 파악이 불가능해지는 지점이다 |
-| healthCheck `startPeriod = 60` | Python 기동은 Spring보다 빠르다. 다만 SDK 초기화 시간을 고려해 60초를 둔다 |
-| healthCheck `curl -f http://localhost:8000/health` | **외부 LLM API 상태를 포함하지 않는다.** 제공사 장애가 곧 Task 무한 교체가 되고, 큐에 쌓인 정상 처리 가능한 작업까지 멈춘다 |
-| `essential: true` | FastAPI가 죽으면 Task를 교체한다 |
-
 **ai-worker MEM 계산**
 
 | 항목 | 크기 | 대응 옵션 |
 |---|---:|---|
 | Python 런타임 RSS | 307 MiB | — |
-| 단편화 ×1.5 | 154 MiB | `MALLOC_ARENA_MAX=2` |
-| 실사용 추정 | 461 MiB | |
-| 여유 (스파이크 흡수) | 51 MiB | |
+| 저장 로직 증분 (DB 드라이버 + 파일 버퍼) | 96 MiB | — |
+| 슬롯 버퍼 (3 × 1MB) | 3 MiB | `MAX_CONCURRENT_JOBS=3` |
+| 단편화 ×1.5 (glibc arena 미반환) | 203 MiB | `MALLOC_ARENA_MAX=2` |
+| 실사용 추정 | 609 MiB | |
+| 여유 (스파이크 흡수) | 223 MiB | |
 
 **계산에 맞추기 위해 필요한 설정**
 
 | 옵션 | 근거 |
 |---|---|
-| `memory = 512` (하드 리밋) | fastapi와 동일하게 컨테이너 리밋이 유일한 방어선이다 |
-| `MALLOC_ARENA_MAX=2` | 동일 |
-| `PYTHONDONTWRITEBYTECODE=1` | 동일 |
-
-<details>
-<summary>Python 메모리 관리가 JVM과 다른 점</summary>
-
-| | JVM (spring-boot) | Python (fastapi / ai-worker) |
-|---|---|---|
-| 프로세스 내부 상한 | `-Xmx`로 heap 상한 지정 | 없음 |
-| 상한 초과 시 | `OutOfMemoryError` → `ExitOnOutOfMemoryError`로 정상 종료 | 컨테이너 리밋에서 SIGKILL — 로그도 남지 않음 |
-| 메모리 반환 | GC가 heap을 정리 | 참조 카운팅으로 해제하되, glibc가 OS에 반환하지 않아 RSS는 줄지 않음 |
-
-→ Python 컨테이너는 "옵션으로 맞추는" 것이 거의 불가능하고, `MALLOC_ARENA_MAX`로 증가 폭을 억제하고 하드 리밋 + 알람으로 감시하는 방식이 된다. 따라서 모니터링을 통해 메모리 사용률 80% 알림 설정이 필수이다.
-
-</details>
+| `memory = 832` (하드 리밋) | Python에는 JVM의 `-Xmx`에 해당하는 옵션이 없다. 프로세스가 스스로를 제한할 수단이 없으므로 컨테이너 하드 리밋이 유일한 방어선이며, 초과 시 경고 없이 OOM Kill 되기 때문에 여유분까지 고려해 하드 리밋을 설정했다. |
+| `MALLOC_ARENA_MAX=2` | glibc는 스레드마다 malloc arena를 만들고 해제한 메모리를 OS에 반환하지 않아 RSS가 계속 늘어난다. 저장 로직을 스레드풀로 돌리면 스레드가 늘어 arena도 늘어나므로, 통합 구성에서는 이 설정의 중요도가 더 높다. |
+| `MAX_CONCURRENT_JOBS=3` | 슬롯 버퍼 3 MiB의 근거. 슬롯당 약 1MB(프롬프트 12KB + 응답 버퍼 8KB + Python 객체 오버헤드) |
+| `PYTHONDONTWRITEBYTECODE=1` | `.pyc` 생성을 막는다. 컨테이너는 매번 새로 생성되므로 캐시가 재사용되지 않고 디스크만 차지한다 |
+| `STORAGE_WORKER_THREADS=2` | 저장 작업(S3 read → JSON 파싱 → DB INSERT)을 `asyncio.to_thread`로 위임할 스레드 수. **JSON 파싱은 CPU를 태우며 GIL을 잡으므로, 이벤트 루프에서 직접 돌리면 진행 중인 LLM 스트리밍 수신이 지연된다** |
 
 **ai-worker 추가 설정**
 
 | 옵션 | 근거 |
 |---|---|
-| `stopTimeout = 120`<br>`ECS_CONTAINER_STOP_TIMEOUT=120s` | ECS 종료 대기는 최대 120초인데 AI 작업은 240초다. **완료 대기가 구조적으로 불가능하므로 정리 시간만 확보**하고, 진행 중 작업은 큐 재처리에 맡긴다 |
-| SQS **Visibility Timeout = 120초** | 짧으면 처리 중 메시지가 재출현해 **LLM을 두 번 호출한다(비용 2배).** 400초로 길게 고정하면 워커 사망 시 재출현까지 그만큼 기다린다. 초기값을 짧게 두고 앱이 연장하는 방식을 전제한다 |
-| SQS `maxReceiveCount = 3` + **DLQ 메시지 알람** | 알람이 없으면 DLQ가 있어도 실패를 인지하지 못한다. **"이미 돈 낸 결과물이 사용자에게 도달하지 못했다"는 신호를 놓친다** |
+| healthCheck `startPeriod = 60` | Python 기동은 Spring보다 빠르다. 다만 AWS SDK 초기화 시간을 고려해 60초를 둔다. |
+| `ulimits nofile 65535` | 슬롯 수 = 아웃바운드 소켓 수다. 인바운드 서버가 없어져도 LLM·S3·DB 아웃바운드는 그대로이므로 이 설정은 유지된다. CPU·메모리에 여유가 있어도 슬롯이 FD 고갈 된다면 처리량이 저하된다. |
+| `linuxParameters.initProcessEnabled: true` | PID 1이 신호를 전달하지 않으면 SIGTERM이 워커 루프에 도달하지 않아 종료 처리가 무력화된다. 좀비 프로세스 회수도 겸한다. |
+| `PYTHONUNBUFFERED=1` | 미설정 시 stdout이 버퍼링되어 `awslogs` 수집이 지연되고, 크래시 시 마지막 로그가 유실된다. 장애 원인 파악이 불가능해지는 지점이다. |
+| `stopTimeout = 120`<br>`ECS_CONTAINER_STOP_TIMEOUT=120s` | ECS 종료 대기는 최대 120초인데 AI 작업은 240초다. 완료 대기가 구조적으로 불가능하므로 정리 시간만 확보하고, 진행 중 작업은 큐 재처리에 맡긴다 |
+| SQS Visibility Timeout = 120초 | 짧으면 처리 중 메시지가 재출현해 LLM을 두 번 호출한다(비용 2배). 400초로 길게 고정하면 워커 사망 시 재출현까지 그만큼 기다린다. 초기값을 짧게 두고 앱이 연장하는 방식을 전제한다 |
 | SQS Long Polling `WaitTimeSeconds = 20` | 짧은 폴링은 요청 수 과금이 폭증한다 |
-| healthCheck 하트비트 파일 mtime 검사 | HTTP 서버가 아니라 엔드포인트가 없다. **이 수단이 없으면 워커에는 "무응답 감지"가 적용되지 않아 ECS 도입 이유의 절반이 사라진다** |
-| `PYTHONUNBUFFERED=1` | fastapi와 동일 |
 | `JOB_TIMEOUT_SECONDS=300` | LLM 호출 타임아웃. Visibility Timeout 설계의 기준값이 된다 |
 | `essential: true` | 워커가 죽으면 큐가 소비되지 않으므로 Task 교체가 맞다 |
 | 로그 | `awslogs` → `/ecs/audigo-ai` |
@@ -654,18 +613,13 @@ DB 저장
 - **AI Job Queue:** Standard Queue
 - **AI Result Queue:** Standard Queue
 - **메시지 순서 보장:** 불필요
-- **중복 처리 방지:** `job_id` 기반 멱등 처리 - enum으로 상태 관리
+- **중복 처리 방지:** `job_id` 기반 멱등 처리 - Backend에서 enum으로 상태 관리
 
-<details>
-<summary>상세 근거</summary>
+### 상세 내용
 
 각 여행 일정 생성 Job은 서로 독립적이므로 메시지 처리 순서를 보장할 필요가 없다.
 
 Standard Queue는 메시지가 중복 전달될 수 있으므로 `job_id`를 기준으로 동일 Job이 중복 실행되거나 동일 결과가 중복 저장되지 않도록 애플리케이션에서 처리한다.
-
-</details>
-
----
 
 ## 7-2. AI Job Queue
 
@@ -682,42 +636,13 @@ Standard Queue는 메시지가 중복 전달될 수 있으므로 `job_id`를 기
 - **동적 Visibility Timeout 연장:** 미적용
 - **최종 실패:** 최대 3회 생성 실패 시 Job 실패 처리
 
-<details>
-<summary>상세 근거</summary>
+### 상세 내용
 
-AI 여행 일정 생성은 1회 최대 약 5분이 소요될 수 있다고 가정한다.
+AI 여행 일정 생성은 1회 최대 약 5분이 소요될 수 있고, 내부에서 최대 3회까지 생성 시도를 수행하기 때문에 하나의 Job에 대한 최대 처리 시간은 900초이다. 이때 삭제에 필요한 여유시간까지 고려해 Visibility Timeout을 960초로 설정한다.
 
-AI Worker 내부에서 최대 3회까지 생성 시도를 수행하므로 하나의 Job에 대한 최대 처리시간은 다음과 같이 설정한다.
+일시적인 오류는 AI Worker 내부에서 처리한다고 가정하고, 최종 실패 처리만 SQS 큐를 통해 관리한다.
 
-```text
-5분 × 최대 3회
-= 15분
-= 900초
-```
-
-AI 처리 완료 후 상태 변경 및 SQS Message 삭제에 필요한 여유시간 60초를 추가하여 Visibility Timeout을 960초로 설정한다.
-
-```text
-AI Job 최대 처리시간 900초
-+
-처리 완료 및 Message 삭제 여유 60초
-=
-Visibility Timeout 960초
-```
-
-LLM Timeout, LLM 5xx, 일시적인 Network 오류는 SQS 재전달이 아닌 AI Worker 내부에서 Retry한다.
-
-이를 통해 AI 내부 Retry와 SQS Retry가 중첩되어 LLM API 호출 횟수가 불필요하게 증가하는 것을 방지한다.
-
-최대 3회 생성 시도 이후에도 실패하면 Job을 최종 실패 처리하므로 `ChangeMessageVisibility`를 이용한 동적 Timeout 연장은 적용하지 않는다.
-
-단, AI Worker 자체가 처리 도중 종료되어 SQS Message를 삭제하지 못하면 Visibility Timeout 이후 동일 Message가 다시 전달될 수 있다.
-
-따라서 `job_id` 기반 중복 처리 방지는 필요하다.
-
-</details>
-
----
+단, AI Worker 자체가 처리 도중 종료되어 SQS Message를 삭제하지 못하면 Visibility Timeout 이후 동일 Message가 다시 전달될 수 있지만 이는 내부 처리를 할 AI까지 도달하지 않았기 때문에 의도된 동작이다.
 
 ## 7-3. AI Result Queue
 
@@ -733,60 +658,18 @@ LLM Timeout, LLM 5xx, 일시적인 Network 오류는 SQS 재전달이 아닌 AI 
 - **DLQ:** 미사용
 - **최종 실패:** 3회 처리 실패 시 Job 실패 처리 후 Message 삭제
 
-<details>
-<summary>상세 근거</summary>
+### 상세 내용
 
-AI Worker가 생성한 여행 일정 결과는 Result Queue를 통해 Backend로 전달한다.
-
-Backend의 작업은 AI 생성과 달리 결과 검증 및 DB 저장을 중심으로 하기 때문에 AI Job Queue의 960초보다 짧은 Visibility Timeout을 사용한다.
-
-아직 실제 Backend 결과 처리시간을 측정하지 않았으므로 V1 초기값으로 60초를 설정하고 운영 이후 실제 처리시간을 기준으로 조정한다.
-
-정상 처리 시에는 Message를 삭제한다.
-
-```text
-Result Queue
-     ↓
-Backend 수신
-     ↓
-DB 저장 성공
-     ↓
-DeleteMessage
-```
-
-처리에 실패하면 Message를 삭제하지 않는다.
-
-```text
-Result Queue
-     ↓
-Backend 수신
-     ↓
-처리 실패
-     ↓
-DeleteMessage X
-     ↓
-Visibility Timeout 60초
-     ↓
-다시 처리 가능
-```
-
-Backend는 `ApproximateReceiveCount`를 이용하여 동일 Message가 몇 번 수신되었는지 확인한다.
-
-</details>
-
----
+AI Worker가 생성한 여행 일정 결과는 Result Queue를 통해 Backend로 전달하고, 정상 처리 시 Message를 삭제한다.
 
 ## 7-4. Retry
 
-### AI Job Retry
+### AI Job Retry 설계
 
-- **Retry 위치:** AI Worker 내부
-- **최대 생성 시도:** 3회
-- **Retry 대상:** LLM Timeout, LLM 5xx, 일시적 Network 오류
-- **Retry 제외:** 재시도해도 해결되지 않는 요청 오류 및 인증 오류
-- **3회 실패 시:** Job 최종 실패
+- AI Worker 내부에서 처리한다. 
+- 최대 3회 동작하며, 실패 시 Job 최종 실패로 백엔드에 전달된다.
 
-### Backend Result Retry
+### Backend Result Retry 설계
 
 - **Retry 위치:** `Audigo-AI-Result-Queue`
 - **최대 처리 시도:** 3회
@@ -794,77 +677,6 @@ Backend는 `ApproximateReceiveCount`를 이용하여 동일 Message가 몇 번 �
 - **Retry 제외:** 잘못된 Message 형식 등 재시도로 해결되지 않는 오류
 - **3회 실패 시:** Job 최종 실패 후 Message 삭제
 - **DLQ:** 미사용
-
-<details>
-<summary>상세 동작 방식</summary>
-
-### AI Retry
-
-```text
-AI Job 수신
-   ↓
-LLM 호출
-   ↓
-실패
-   ↓
-AI 내부 Retry
-   ↓
-최대 3회 시도
-   ↓
-성공 → Result Queue 전달
-실패 → Job 최종 실패
-```
-
-SQS 재전달을 정상적인 LLM Retry 방식으로 사용하지 않는다.
-
----
-
-### Backend Result Retry
-
-```text
-Result Message
-     ↓
-Backend 수신 1회
-     ↓
-처리 실패
-     ↓
-60초 후 재전달
-     ↓
-Backend 수신 2회
-     ↓
-처리 실패
-     ↓
-60초 후 재전달
-     ↓
-Backend 수신 3회
-     ↓
-처리 실패
-     ↓
-Job 최종 실패
-     ↓
-DeleteMessage
-```
-
-Backend가 완전히 중단된 경우에는 Message를 Receive하지 않기 때문에 Retry 횟수가 증가하지 않는다.
-
-```text
-Backend DOWN
-
-Result Queue
-├─ Result A
-├─ Result B
-└─ Result C
-
-→ Queue에 그대로 대기
-
-Backend 복구
-     ↓
-대기 Message 처리
-```
-
-</details>
-
----
 
 ## 7-5. 최종 실패 처리
 
@@ -877,34 +689,27 @@ Backend 복구
 - **실패한 Result Message:** 삭제
 - **기존 AI 결과 복구:** 하지 않음
 
-<details>
-<summary>선택 이유 및 트레이드오프</summary>
+### 상세 내용
 
-V1에서는 DLQ 생성, 모니터링, 장애 원인 확인, Redrive와 같은 별도의 운영 절차를 추가하지 않는다.
+**재시도 정책**
 
-일시적인 장애는 Retry를 통해 최대 3회까지 처리하고, 이후에도 정상적으로 처리되지 않는 경우 해당 Job을 최종 실패 처리한다.
+일시적 장애(LLM API 타임아웃, 네트워크 오류, 순간적인 Rate Limit)는 재시도로 해소될 가능성이 높으므로 최대 3회까지 자동 재시도한다. 3회 재시도 후에도 실패하는 경우 일시적 장애가 아닌 것으로 판단하고 해당 Job을 최종 실패 처리한다.
 
-사용자에게는 생성 실패를 표시하고 새로운 여행 일정을 다시 생성할 수 있도록 한다.
+**DLQ 미사용 근거**
 
-따라서 다음과 같은 트레이드오프를 허용한다.
+V1에서는 DLQ를 구성하지 않는다. DLQ를 운영하려면 큐 생성에 그치지 않고 적재 메시지 모니터링, 알람, 장애 원인 분석, Redrive 판단 및 실행까지 지속적인 운영 절차가 함께 필요하다. V1 규모에서 이 절차를 상시 운영할 인력과 도구를 갖추기 어렵고, 갖추지 못한 DLQ는 실패 메시지만 쌓이는 저장소가 되어 실질적인 복구 수단으로 기능하지 않는다.
 
-```text
-AI 생성 성공
-   ↓
-Backend 결과 처리 실패 × 3
-   ↓
-Job 최종 실패
-   ↓
-Result Message 삭제
-   ↓
-기존 AI 생성 결과 복구 X
-   ↓
-사용자 재생성
-```
+또한 자동 Redrive는 이미 3회 실패한 요청에 대해 LLM 호출을 추가로 발생시킨다. 반복 실패하는 요청일수록 성공 가능성은 낮은 반면 비용은 계속 누적되므로, 재처리 여부의 판단을 시스템이 아닌 사용자에게 맡긴다. 사용자가 명시적으로 재생성을 요청한 Job에만 LLM 자원을 사용하여 불필요한 비용 발생을 방지한다.
 
-즉 V1에서는 **AI 생성 결과의 복구 가능성보다 Queue 운영 구조의 단순성을 우선한다.**
+**사용자 경험 관점의 트레이드오프**
 
-</details>
+사용자가 직접 재생성을 요청해야 하는 부담이 있다. 다만 3회 자동 재시도에도 실패했다는 것은 해당 시점에 서비스가 정상 동작하기 어려운 상태임을 의미하므로, 자동 복구를 시도하더라도 성공 가능성은 높지 않다고 판단했다. 사용자에게는 실패 사실과 재시도 가능 여부를 명확히 안내하여 대기 상태로 방치되지 않도록 한다.
+
+**실패 처리 시 동작**
+
+Job 상태를 FAILED로 변경하고 실패 시각과 실패 단계를 기록한다.
+처리 중 생성된 중간 데이터와 Result Message를 삭제한다.
+클라이언트에 실패 상태를 노출하고 재생성 진입점을 제공한다.
 
 ## 7-6. Worker Polling
 
@@ -916,83 +721,30 @@ Result Message 삭제
 * **ReceiveMessage MaxNumberOfMessages:** 1개
 * **HTTP Client Timeout:** 30초 이상
 
-<details>
-<summary>상세 근거</summary>
-<br>
-SQS의 `WaitTimeSeconds`는 최대 20초까지 설정할 수 있다. 따라서 20초보다 길게 설정할 수는 없다.
+### 상세 내용
 
-`WaitTimeSeconds`는 AI 생성 처리시간이나 사용자의 대기시간을 의미하지 않는다.
-
-Worker가 Long Polling 요청을 보낸 뒤 Queue에 Message가 도착하면, SQS는 20초를 모두 기다리지 않고 즉시 Message를 반환한다.
-
-```text
-AI Worker가 Queue를 Long Polling 중
-        ↓
-사용자가 여행 생성 요청
-        ↓
-Backend가 Job Queue에 Message 전송
-        ↓
-SQS가 즉시 AI Worker에 Message 반환
-        ↓
-AI 생성 시작
-```
-
-따라서 여행 생성 API 호출 횟수가 적을수록, 빈 Queue를 짧은 간격으로 반복 조회하는 Short Polling보다 Long Polling 20초가 적합하다.
-
-Queue가 비어 있을 때는 최대 20초 동안 대기한 뒤 빈 응답을 반환하므로, 단일 Worker 기준 빈 Queue 조회 요청은 최대 분당 약 3회로 줄어든다.
-
-```text
-WaitTimeSeconds = 20초
-
-빈 Queue 상태
-→ ReceiveMessage 최대 분당 약 3회
-→ 불필요한 Polling 요청 및 비용 감소
-```
+SQS의 `WaitTimeSeconds`는 최대 20초까지 설정할 수 있다.
+- 여행 생성 각 단계는 검색, 조정 등의 작업이 필요하기 때문에 시간이 걸리는 작업이다. 따라서 최대한 큰 간격으로 Polling 작업을 거쳐야 자원을 아낄 수 있다.
 
 Worker 동시 처리 수는 V1에서 1개로 제한한다.
+- AI 생성은 최대 5분이 소요되는 장기 작업이며, 실제 LLM 처리시간·메모리 사용량·LLM API 동시 요청 제한이 아직 측정되지 않았다. 따라서 초기에는 한 번에 하나의 Job을 안정적으로 처리하고, 운영 데이터로 확장 여부를 판단한다.
 
-AI 생성은 최대 5분이 소요되는 장기 작업이며, 실제 LLM 처리시간·메모리 사용량·LLM API 동시 요청 제한이 아직 측정되지 않았다. 따라서 초기에는 한 번에 하나의 Job을 안정적으로 처리하고, 운영 데이터로 확장 여부를 판단한다.
-
-또한 `MaxNumberOfMessages`를 1로 설정한다. 처리 가능한 수보다 많은 Message를 미리 수신하면, 대기 중인 Message의 Visibility Timeout이 만료되어 중복 처리될 수 있기 때문이다.
-
-```text
-AI Worker 처리 가능 Job: 1개
-ReceiveMessage MaxNumberOfMessages: 1개
-```
-
-V1 운영 후 Queue Backlog 또는 가장 오래 대기한 Message 시간이 지속적으로 증가하고, CPU·Memory·LLM API 동시 요청 제한에 여유가 확인되면 Worker 동시 처리 수를 2개 이상으로 조정한다.
-
-</details>
+`MaxNumberOfMessages`를 1로 설정한다. 처리 가능한 수보다 많은 Message를 미리 수신하면, 대기 중인 Message의 Visibility Timeout이 만료되어 중복 처리될 수 있다.
 
 ***
 
 ## 7-7. Message 삭제 시점
-
-AI Worker는 `Audigo-AI-Job-Queue`의 Message를 처리하고, 생성 결과는 `Audigo-AI-Result-Queue`를 통해 Backend에 전달한다.
-
 ### 구성
+AI Worker는 `Audigo-AI-Job-Queue`의 Message를 처리하고, 생성 결과는 `Audigo-AI-Result-Queue`를 통해 Backend에 전달한다.
 
 * **AI Job Queue Message Delete 시점:**
   LLM 응답 검증과 Result Queue 전송이 모두 성공한 직후
+- DB에 직접 결과를 저장하지 않기 때문에 저장 완료를 기준으로 삼는다.
+- 만약 전송 과정에서 유실이 일어났다면 삭제하지 않게 되고, 이는 Visibility Timeout이 만료됐을 때 다시 처리할 수 있게 된다.
 
 * **Result Queue Message Delete 시점:**
   Backend의 DB 저장과 Job 상태 변경이 성공한 직후
-
-<details>
-<summary>상세 근거</summary>
-
-AI Worker는 DB에 직접 결과를 저장하지 않으므로, DB 저장 완료를 Job Queue Message 삭제 기준으로 사용할 수 없다.
-
-또한 LLM 응답만 받은 뒤 Job Queue Message를 삭제하면, 이후 Result Queue 전송이 실패했을 때 Backend는 생성 결과를 받지 못한다. 따라서 AI Worker는 생성 결과 또는 최종 실패 상태를 Result Queue에 성공적으로 전송한 뒤 Job Queue Message를 삭제한다.
-
-LLM 호출, 결과 검증 또는 Result Queue 전송에 실패한 경우에는 Job Queue Message를 삭제하지 않는다. 이후 Visibility Timeout이 만료되면 해당 Job은 다시 처리된다.
-
-Result Queue Message는 Backend가 DB에 여행 일정과 Job 상태를 저장한 뒤 삭제한다. DB 저장에 실패하면 Message를 삭제하지 않아 재처리할 수 있다.
-
-SQS는 동일 Message를 중복 전달할 수 있으므로, Backend는 `job_id`를 기준으로 동일 결과가 중복 저장되지 않도록 멱등 처리한다.
-
-</details>
-
+- DB 저장에 실패하면 Message를 삭제하지 않아 재처리할 수 있다.
 
 # 8. Web
 
@@ -1006,38 +758,16 @@ SQS는 동일 Message를 중복 전달할 수 있으므로, Backend는 `job_id`�
 * **배포 방식:** GitHub Repository 연동 후 Production Branch 병합 시 Production 배포, Pull Request 및 기타 Branch Push 시 Preview 배포
 * **GitHub 연동:** 사용
 
-<details>
-<summary>상세 근거</summary>
-
-Vercel은 GitHub Repository를 연결하면 코드 변경 시 빌드와 배포를 자동으로 수행한다. 프론트엔드 전담 인력이 없는 현재 팀에서는 AI로 생성한 화면을 수정한 뒤 별도의 서버 접속, 빌드 파일 업로드, CDN 캐시 무효화 없이 Preview URL에서 바로 확인할 수 있다.
-
-Production Branch에 병합하기 전 Pull Request 또는 개발 Branch에서 Preview 배포본을 확인하므로, AI가 생성한 화면의 레이아웃·기능·API 연결을 먼저 검증한 뒤 운영 환경에 반영할 수 있다.
-
-```text
-개발 Branch 또는 Pull Request Push
-        ↓
-Vercel Preview 배포
-        ↓
-화면 및 API 연결 확인
-        ↓
-Production Branch 병합
-        ↓
-Vercel Production 배포
-```
-
-Vercel은 기본 도메인과 연결한 Custom Domain에 HTTPS 인증서를 자동으로 제공한다. Custom Domain을 사용하려면 도메인을 구매한 뒤 Vercel이 안내하는 DNS 레코드를 등록해야 한다.
-
-S3 + CloudFront도 정적 프론트엔드 호스팅에는 사용할 수 있지만, S3 업로드, CloudFront 배포 설정, 캐시 무효화, 도메인 및 인증서 설정을 별도로 구성해야 한다. V1에서는 인프라 비용보다 빠른 화면 개발·검증·배포가 더 중요하므로 Vercel을 선택한다.
-
-Vercel Hobby 플랜은 무료이지만 비상업적 개인 용도로 제한된다. 초기 스타트업을 가정한 팀 서비스의 운영 목적이 이에 해당하는지 불명확하므로, 운영 배포는 Pro 플랜을 사용한다.
-
-현재 Vercel Pro는 월 20달러이며 배포 권한 1개와 20달러 사용량 크레딧을 포함한다. 추가 배포 권한은 인당 월 20달러이고, 조회 전용 Viewer 권한은 무료로 추가할 수 있다. 
-
-</details>
+### 상세 내용
+- Vercel은 GitHub Repository를 연결하면 코드 변경 시 빌드와 배포를 자동으로 수행한다. 프론트엔드 전담 인력이 없는 현재 팀에서는 AI로 생성한 화면을 수정한 뒤 별도의 서버 접속, 빌드 파일 업로드, CDN 캐시 무효화 없이 Preview URL에서 바로 확인할 수 있다.
 
 # 9. Secret / Configuration 관리
 
 ## 9-0. 요약하기
+- 분리하는 이유는 다음과 같다.
+  - Secret은 보통 유출되면 위험하고 값이 잘 변경되지 않는다.
+  - Configuration은 보통 유출되어도 상관없으며 값이 변경될 가능성이 크다.
+  - 때문에 Secret은 보안을 위해서, 환경변수는 가시성 확보를 통한 빠른 설정을 위해서 별도의 장소에 저장한다.
 - **Secret 저장 위치:** AWS Secrets Manager
   - Source Code와 Git Repository에 저장하지 않음
   - GitHub Actions(CI/CD)에는 운영 Secret을 저장하지 않음
@@ -1057,8 +787,6 @@ Vercel Hobby 플랜은 무료이지만 비상업적 개인 용도로 제한된�
 ## 9-2. Configuration 관리
 
 DB Host, DB Port, Redis Host, SQS Queue URL, AWS Region, LLM Model 이름 등은 Secret이 아닌 설정값이므로 일반 환경변수로 관리한다.
-
-Secret 값이 변경되면 ECS Service를 새로 배포하여 변경된 값을 가진 Task를 실행한다.
 
 # 10. Monitoring / Logging / Alarm
 
@@ -1158,18 +886,14 @@ AI Worker의 `AI_JOB_FAILED` 로그는 내부 Retry를 모두 사용한 뒤 최�
 
 ## 10-4. ECS Health Check 및 복구
 
-### 운영 구조
+### 구조
 
 - Backend, MySQL, Redis는 ECS Task Definition에 Container Health Check를 설정한다.
-- Backend와 FastAPI는 HTTP Health Endpoint를 이용하여 상태를 확인한다.
-- AI Worker는 HTTP Server가 아니므로 Heartbeat 파일의 갱신 여부를 이용하여 상태를 확인한다.
+  - AI Worker는 HTTP Server가 아니므로 Heartbeat 파일의 갱신 여부를 이용하여 상태를 확인한다.
 - Health Check가 `retries: 3`회 실패하면 ECS가 Task를 비정상 상태로 판단한다.
 - ECS Service는 `desiredCount: 1`을 유지하도록 설정해 중단되거나 비정상인 Task를 교체한다.
 
-<details>
-<summary>상세 내용</summary>
-
-Backend와 FastAPI는 HTTP 요청을 처리하는 Application이므로 각각 Health Endpoint를 통해 Process가 정상적으로 요청을 처리할 수 있는지 확인한다.
+### 상세 내용
 
 Health Check에는 LLM API 등 외부 서비스 상태를 포함하지 않는다. 외부 API 장애를 Application 자체 장애로 판단하면 정상적인 Container가 반복적으로 재시작될 수 있기 때문이다.
 
@@ -1181,19 +905,21 @@ AI Worker는 SQS를 Long Polling하는 Worker이므로 별도의 HTTP Endpoint�
 
 실제로 AI 작업 처리가 지연되고 있는지는 다음 SQS 지표를 함께 확인한다.
 
-대기 Message 수
-가장 오래 대기한 Message 시간
-
-따라서 AI 영역에서는 FastAPI HTTP Health Check + AI Worker Heartbeat Health Check + SQS 처리 지연 모니터링을 함께 사용한다.
+- 대기 Message 수
+- 가장 오래 대기한 Message 시간
 
 </details>
 
 ## 10-5. Alarm 및 이메일 알림
 
+### 구조
+
 - **SNS Topic:** `Audigo-Alert-Topic`
-- **수신자:** Cloud 담당자 2명
+- **수신자:** Cloud 담당자 (2명)
 - **CloudWatch Alarm 상태:** `ALARM`, `OK`
 - **ECS Task 중단:** `STOPPED` 이벤트 발생 시 Email 전송
+
+### 상세 내용
 
 | 대상 | 지표 | Alarm 조건 | Alarm 수 |
 | --- | --- | --- | ---: |
@@ -1234,7 +960,7 @@ V1에서는 단일 Task 구조이므로 Task가 실제로 중단되면 즉시 �
 
 ## 10-6. 비용 관리
 
-### 최종 결정
+### 구조
 
 - Prometheus, Loki, Grafana 서버는 구축하지 않는다.
 - Container Insights Enhanced와 EC2 Detailed Monitoring은 사용하지 않는다.
@@ -1243,16 +969,13 @@ V1에서는 단일 Task 구조이므로 Task가 실제로 중단되면 즉시 �
 - Debug 로그, 요청 Body, LLM 원문 응답, 전체 SQL Query는 기록하지 않는다.
 - CloudWatch Alarm은 18개만 운영하고, 운영 후 Billing에서 사용량을 확인한다.
 
-<details>
-<summary>상세 근거</summary>
+### 상세 내용
 
 CloudWatch Logs, Custom Metric, Alarm은 사용량에 따라 비용이 발생할 수 있다.
 
 V1에서는 수집 지표와 로그 보관 기간을 제한해 비용을 관리한다. 비용이 예상보다 높으면 로그 레벨, 로그 보관 기간, Custom Metric 수를 우선 조정한다.
 
 SNS Email은 초기 사용량에서는 비용 부담이 낮고, 별도 협업 도구를 도입하지 않아도 빠르게 구축할 수 있으므로 V1 알림 채널로 사용한다.
-
-</details>
 
 # 11. 현재 구조의 한계 정의
 
