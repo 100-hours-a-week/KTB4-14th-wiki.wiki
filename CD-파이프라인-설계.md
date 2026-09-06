@@ -1,5 +1,3 @@
-# 3단계. CD 파이프라인 설계
-
 > 이 페이지에서는 `main`에 반영된 Source Code를 운영용 Docker Image로 Build하고 Docker Hub에 Push한 뒤 ECS에 배포하는 과정을 정의한다.
 
 # 0. CD 구성 이유
