@@ -1,8 +1,8 @@
 > 이 페이지에서는 [[CSP 결정하기|CSP-결정하기]]에서 결정된 CSP인 AWS에 대해서 어떤 전략을 통해 어떤 전략으로 인프라를 구성할 지 정의한다.
 
-# 최종 AWS 구성
+# 0. 최종 설계 목표 및 구조
 
-## 0. 설계 범위와 전제
+## 설계 범위와 전제
 
 - 대상 서비스: 국내 여행 일정 생성 및 조회 서비스 Audigo V1
 - 운영 기간 및 비용 목표: 초기 2주 운영, 전체 클라우드 비용 100,000원 이내
@@ -40,7 +40,9 @@
 
 # 2. VPC
 
-## 2-0. 최종 결정
+## 2-0. 요약하기
+
+### 전체 구성
 
 - **VPC 유형:** Custom VPC
 - **VPC Name:** `Audigo-VPC`
@@ -48,16 +50,13 @@
 - **구성:** Public Subnet 기반
 - **Private Subnet / NAT Gateway / Multi-AZ:** V1에서는 미구성
 
-### 근거 요약
+### 상세 내용
 
 - **Custom VPC 사용:** 서비스 전용 네트워크를 명확하게 관리
 - **초기 구축 부담:** 현재 리소스가 적어 구축 작업이 단순함
 - **비용:** VPC 자체에는 별도 사용 요금 없음
 - **향후 변경 비용:** 서비스 운영 이후 VPC를 변경하면 EC2 및 네트워크 설정 재구성이 필요
 - **V1 방향:** 복잡한 네트워크 구조보다 비용과 운영 복잡도를 낮추는 방향 우선
-
-
-### 상세 내용
 
 - VPC는 EC2, Subnet, Security Group 등이 배치되는 네트워크의 기반 자원이다.
 Default VPC에서 서비스를 운영한 이후 Custom VPC로 이전할 경우 기존 EC2와 네트워크 설정을 다시 구성해야 하므로, 리소스가 많아질수록 이전 작업과 장애 위험이 증가할 수 있다.
@@ -68,7 +67,7 @@ Default VPC에서 서비스를 운영한 이후 Custom VPC로 이전할 경우 �
 
 ## 2-1. Subnet
 
-### 최종 결정
+### 구성
 
 - **Subnet 유형:** Public Subnet
 - **Subnet 개수:** 1개
@@ -78,7 +77,7 @@ Default VPC에서 서비스를 운영한 이후 Custom VPC로 이전할 경우 �
 - **Public IPv4 자동 할당:** 활성화
 - **Private Subnet / NAT Gateway:** V1에서는 미구성
 
-### 근거 요약
+### 상세 내용
 
 - **Outbound Internet:** 이미지 Pull, 외부 API 호출 등을 위해 필요
 - **Subnet 개수:** V1에서는 단일 AZ, 단일 Subnet 사용
@@ -86,8 +85,6 @@ Default VPC에서 서비스를 운영한 이후 Custom VPC로 이전할 경우 �
 - **비용:** NAT Gateway 비용 회피
 - **운영 복잡도:** 역할별 Subnet 분리보다 단순한 네트워크 구조 우선
 - **보안:** 서버별 Security Group으로 접근 범위 제한
-
-### 상세 내용
 
 - Backend와 AI는 카카오맵, LLM API 호출 및 컨테이너 이미지 Pull을 위해 Internet 연결이 필요하며, DB 역시 이미지 Pull 및 운영 작업을 위한 Outbound 통신이 필요하다.
 V1에서는 Private Subnet과 NAT Gateway를 구성하는 것보다 **하나의 Public Subnet에서 단순하게 운영하는 방향**을 선택한다.
@@ -97,12 +94,12 @@ Backend / AI / DB가 동일 Subnet에 있더라도 Security Group을 역할별�
 
 ## 2-2. Internet Gateway
 
-### 최종 결정
+### 구성
 
 - **Internet Gateway:** `Audigo-IG`
 - **연결 VPC:** `Audigo-VPC`
 
-### 적용 이유
+### 상세 내용
 
 - Public Subnet에 배치된 EC2의 Internet 통신을 위해 `Audigo-IG`를 생성하여 `Audigo-VPC`에 연결한다.
 Internet Gateway 자체에는 별도의 사용 요금이 없으며, Backend / AI / DB의 Outbound Internet 통신을 위해 사용한다.
@@ -111,7 +108,7 @@ Internet Gateway 자체에는 별도의 사용 요금이 없으며, Backend / AI
 
 ## 2-3. Route Table
 
-### 최종 결정
+### 구성
 
 - **Route Table:** `Audigo-Public-RT`
 - **연결 Subnet:** Public Subnet
@@ -122,7 +119,7 @@ Internet Gateway 자체에는 별도의 사용 요금이 없으며, Backend / AI
 | `10.10.0.0/16` | local |
 | `0.0.0.0/0` | `Audigo-IG` |
 
-### 적용 이유
+### 상세 내용
 
 - Main Route Table을 Public 용도로 직접 사용하지 않고 **Public Subnet 전용 Route Table을 별도로 구성한다.**
 이를 통해 Public Subnet의 Internet 경로를 명시적으로 관리하고, 향후 Private Subnet 등 다른 Routing 정책이 필요한 Subnet이 추가될 경우 역할을 구분하기 쉽게 한다.
@@ -132,9 +129,9 @@ Route Table 자체에는 별도의 사용 요금이 없고 초기 설정 부담�
 
 # 3. IAM
 
-AWS Resource 접근 권한은 **역할별 최소 권한 원칙**을 기준으로 설정한다.
+> AWS Resource 접근 권한은 **역할별 최소 권한 원칙**을 기준으로 설정한다.
 
-## 3-0. 최종 결정
+## 3-0. 요약하기
 
 - **팀원 계정**
   - CloudWatch 모니터링 지표 및 로그 조회 권한 부여
@@ -147,7 +144,7 @@ AWS Resource 접근 권한은 **역할별 최소 권한 원칙**을 기준으로
 - **인증**
   - 각 계정에 MFA 적용
 
-## 3-1. 적용 이유
+## 3-1. 상세 내용
 
 - 팀원들이 장애 발생 시 서버 상태와 애플리케이션 로그를 직접 확인할 수 있도록 **CloudWatch 조회 권한을 제공한다.**
 다만 불필요한 인프라 변경을 방지하기 위해 담당 역할에 필요한 권한만 부여한다.
@@ -155,22 +152,26 @@ Root Account는 EC2 생성, VPC 구성, 배포, 모니터링 등의 일반적인
 
 # 4. VM
 
-## 4-0. 최종 결정
-Backend, AI Worker, DB의 워크로드와 장애 원인이 서로 다르기 때문에 각각 별도의 VM으로 구성하기로 결정했다. <br>
-V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때문에 다중 인스턴스는 고려 대상에서 제외하고 각 역할별 단일 VM으로 시작한다. <br>
-각 서비스는 하나의 VM에 여러 서비스가 올라가기 때문에 자원 격리가 필요하고, 팀원이 관리하기 쉽도록 인스턴스와 컨테이너는 ECS로 관리한다.
+## 4-0. 요약하기
+Backend, AI Worker, DB의 워크로드와 장애 원인이 서로 다르기 때문에 각각 별도의 VM으로 구성하기로 결정했다.
+
+V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때문에 다중 인스턴스는 고려 대상에서 제외하고 각 역할별 단일 VM으로 시작한다.
+
+하나의 VM에 여러 서비스가 올라가는 서비스 특성 상 OOM 등의 문제를 방지하기 위해서 자원 격리가 필요하다. 운영 복잡도를 낮추고 안정성을 높이기 위해 컨테이너로 각 서비스를 관리한다.
+
+또한, 안정성 향상을 목표로 관리 지점을 줄이기 위해서 팀원이 관리하기 쉽도록 컨테이너는 ECS로 관리한다.
 
 ## 4-1. 서비스를 띄울 수 있는 방법
-> 자원 격리와 관리하기 쉬운 구조로 되어있다면 안정성을 높이고 운영 복잡도를 낮출 수 있기 때문에 컨테이너를 사용한다.<br>
-> Docker Compose 같이 통일된 구조로 관리할 수 있고, 자원 격리가 가능한 서비스를 선택하기로 했다.
+> 빠른 배포와 안정성을 위해 컨테이너를 사용한다.
 ### systemd
-- systemd 는 유닛 파일을 서비스별로 만들어서 병렬로 여러 백그라운드 서비스를 띄울 수 있지만 여러 서비스가 동시에 돌아갈 때 OOM 등의 문제를 방지할 수 없기 때문에 컨테이너를 이용하기로 했다.
-  - 만약 우리가 예산이 넘친다면 여유롭게 설정해서 이 문제가 발생하지 않게 할 수 있지만 현재 우리 예산 목표에서는 컨테이너를 통해 필요한 양의 자원만 사용하는 게 적합하다.
+- systemd는 유닛 파일을 서비스별로 만들어서 병렬로 여러 백그라운드 서비스를 띄울 수 있고, 자원 제한도 가능하지만, 서비스들이 호스트의 런타임과 라이브러리를 공유하기 때문에 서비스별로 실행 환경을 독립적으로 가져갈 수 없어 컨테이너를 이용하기로 했다.
+  - 배포 단위가 호스트 상태에 의존하게 되어 서비스가 늘어날수록 환경 관리 비용이 커지고, 롤백 시에도 이전 아티팩트로 돌리기 위해서 어느 부분이 변경되었는 지 파악이 되어야 온전히 되돌릴 수 있다.
 ### 컨테이너
-- 컨테이너를 이용할 수 있는 서비스로는 docker, Podman가 존재하는데 우리 팀의 상황을 고려해보았을 때 가장 익숙하게 사용할 수 있는 docker를 선택했다.
-  - Podman이 데몬을 쓰지 않아 보안적으로 더 좋지만 현재 우리는 보안성을 어느정도 포기한 상태이다.
+- systemd와는 다르게 컨테이너는 이미지 자체가 실행 환경을 포함한 불변 배포 단위이므로 서비스를 추가하거나 되돌리는 비용이 일정하게 유지된다.
+- 컨테이너를 이용할 수 있는 서비스로는 docker, Podman가 존재하는데 우리 팀의 상황을 고려해보았을 때 가장 익숙하게 사용할 수 있는 docker를 선택한다.
+  - Podman이 데몬을 쓰지 않아 보안적으로 더 좋지만 현재 우리에게는 보안 강화보다 팀의 개발 속도가 더 중요한 단계이므로, 팀원들의 숙련도가 높은 docker를 선택한다.
 
-## 4-2. 이미지 관리 : Registry 선택하기
+## 4-2. 이미지 관리 방법
 > 코드 내부에 민감 사항이 없고 비용과 운영 복잡도를 고려했을 때 Docker Hub의 public Registry를 사용한다.
 
 - 사용할 수 있는 Registry는 Docker Hub와 ECR이 있다.
@@ -185,7 +186,7 @@ V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때�
 | 팀 경험 | 있음 | 없음 |
 
 - 코드 내부에 민감한 정보를 저장하지 않기 때문에 public Registry를 사용해도 타격이 없다.
-  - 비밀값은 이미지에 굽지 않고 ECS Task Definition의 `secrets`로 런타임에 주입한다.
+  - 비밀값은 이미지에 굽지 않고 런타임 시 주입한다.
 
 ## 4-3. public vs private
 > 운영복잡도를 낮추기 위해서 보안성을 일부 감수하기 때문에 public 서브넷에 배치한다.
@@ -195,9 +196,13 @@ V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때�
   - 이는 비용과 운영복잡도를 높인다.
 
 # 5. 컨테이너
-## 5-0. 최종 결정
-- 컨테이너 서비스는 비용과 운영 복잡도를 고려한 결과 ECS를 이용하기로 했다.
-- VM 스펙은 t4g 기반의 small, medium 임을 바탕으로 각 컨테이너 별 제한 사항과 설정 사항을 정리한다.
+
+## 5-0. 요약하기
+비용과 운영 복잡도를 고려한 결과 ECS를 이용한다.
+
+낮은 RPS로 CPU 사용량이 적기 때문에 버스터블 인스턴스를 선택하고, 비용 절감을 위해 AZ 통일과 public subnet 배치를 선택한다.
+
+각 VM의 스펙을 바탕으로 컨테이너의 자원 제약 사항과 필요한 추가 설정에 대해 정리한다.
 
 ## 5-1. 컨테이너 서비스 결정하기
 
@@ -211,7 +216,7 @@ V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때�
 - 장점 : 태스크 정의 기반 롤링 배포·헬스체크 자동 교체를 지원한다.
 - 단점 : AWS에만 존재해서 정의한 태스크를 다른 CSP에서 이용할 수 없다.
 
-### EC2 vs ECS 비용 비교하기
+### EC2 vs ECS 비교하기
 - ECS를 이용하면 EC2에 별도의 ECS Agent를 설치해야 한다. 이 Agent는 메모리를 사용한다.
   - 현재 베이스로 정한 EC2 스펙에서 ECS Agent 메모리인 약 120MB의 여분은 이미 존재하는 상태이다.
 - ECS는 두 가지의 종류가 있다.
@@ -227,28 +232,27 @@ V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때�
 | 관리 대상 | 호스트 OS + Docker | 호스트 OS + Docker + Agent |
 | 컨테이너 무응답 대응 | X | O |
 
-- 현재 우리 서비스 상황은 VM을 분리해서 관리 지점이 많아졌다.
+### 우리 서비스 상황에 적용하기
+- 현재 우리 서비스는 VM을 분리해서 관리 지점이 많아졌다.
 - 안정성을 위해 모니터링을 진행하는 부분이 있지만 적은 팀원(2명)으로 모든 시간을 모니터링 하고 즉각적으로 수동 롤백을 하기에는 현실적으로 어렵다.
-- 만약 안정성을 지키지 못하면 목표했던 가용성 95%를 달성하지 못한다.
-- 위의 이유로 자동 롤백 기능이 필요한 상황이다.
-  - EC2를 이용한다면 별도의 스크립트를 추가로 작성해야되고, 스크립트 또한 관리 지점이 된다.
-  - ECS를 이용한다면 초기 구축 단계에서 시간이 걸릴 수 있으나 현재 우리에게 주어진 배포 기간(2주) 동안에는 해결할 수 있다.
-    - 가격도 동일하고, 관리 비용이 적게 드는 것이 중요하기 때문에 ECS를 도입하지 않을 이유가 없다.
-
-- public subnet에 배포하기 때문에 보안성 이슈에서 SSH 보안그룹을 열지 않아도 되는 ECS on EC2가 더 유리하다.
-- 전체 VM 인프라 구성의 난이도를 봤을 때 ECS는 초기가 어렵다면, EC2는 중기에 어려워 구축 난이도는 비슷하다.
-  - 결정 사항 중 로그 수집에 대한 부분이 있는데, ECS를 사용하면 별도의 CloudWatch Agent를 설치하지 않아도 되며 awslogs 설정 한 줄만 추가하면 된다.
-  - EC2를 사용하면 비밀값 등록을 별도로 해주어야 하는데, ECS는 한번에 관리할 수 있다.
+  - 수동 롤백이 지연된다면 목표했던 가용성 95%를 달성하지 못하기 때문에 자동 롤백 기능이 필요하다.
+    - EC2를 이용한다면 별도의 스크립트를 추가로 작성해야되고, 스크립트 또한 관리 지점이 된다.
+    - ECS를 이용한다면 초기 구축 단계에서 시간이 걸릴 수 있으나 현재 우리에게 주어진 배포 기간(2주) 동안에는 해결할 수 있다.
+      - 가격도 동일하고, 운영 중 관리 비용이 적게 드는 것이 중요하기 때문에 ECS를 도입한다.
+- public subnet에 배포하기 때문에 외부 GUI에서 관리하는 ECS가 SSH 보안그룹을 열지 않아도 돼서 더 유리하다.
+- EC2를 사용하면 비밀값 등록을 각 VM별로 관리해 주어야 하는데, ECS는 한번에 관리할 수 있다.
 - 비용과 구축 난이도, 운영 복잡도를 고려했을 때 ECS를 쓰는 게 상황에 적합하다.
 
 ## 5-2. 각 VM의 스펙 결정하기
 > 해당 부분은 [[CSP 결정하기의 2. VM별 필요 자원 산정|CSP-결정하기#2-VM별-필요-자원-산정]]에서 계산했던 필요 자원을 베이스로 정리한다. <br>
-> Backend, AI - small / DB - medium 으로 산정했다.
+> Backend, AI - small / DB - medium 으로 산정했다. <br>
+> 각 결정사항의 요약은 다음 토글에서 확인할 수 있다.
 <details>
-<summary>해당 내용 확인하기</summary>
-- RPS가 적기 때문에 CPU는 어디서도 병목이 아니다. 백엔드·AI는 아예 계산에서 제외했고, DB조차 정상 부하가 1코어의 0.1%다. 세 VM 모두 사이징을 결정한 것은 메모리와 운영 작업이다.
-- 세 인스턴스의 장애 타입이 다르기 때문에 장애 격리를 위해서 분리했다.
-- Agent가 이 산정에 빠져 있다. ECS on EC2를 채택했으므로 각 VM의 MEM에 ECS Agent 약 0.12GB + CloudWatch Agent 약 0.07GB = 0.19 가 추가된다.
+<summary>스펙 결정 요약</summary>
+
+- RPS가 적기 때문에 CPU는 어디서도 병목이 아니다. 백엔드·AI는 아예 계산에서 제외했고, DB조차 정상 부하가 1코어의 0.1%다. 세 VM 모두 사이징을 결정한 것은 메모리와 운영 작업이다. <br>
+- 세 인스턴스의 장애 타입이 다르기 때문에 장애 격리를 위해서 분리했다.<br>
+- Agent가 이 산정에 빠져 있다. ECS on EC2를 채택했으므로 각 VM의 MEM에 ECS Agent 약 0.12GB + CloudWatch Agent 약 0.07GB = 0.19 가 추가된다.<br>
 
 **백엔드**
 
@@ -266,8 +270,8 @@ V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때�
 - MEM은 버퍼 풀, Redis maxmemory, OS, Docker를 고려해 1.80 GB가 필요하다고 도출했다.
 
 **최종 스택**
-- 백엔드, AI는 Agent를 도입해도 메모리 여유가 있어서 서비스 운영 시 여유분이 고려된다. -> small
-- DB는 Agent를 도입하면 메모리가 거의 한계로 다다르기 때문에 느려질 수 있다. -> medium
+- 백엔드, AI는 Agent를 추가해도 메모리 여유가 있어서 서비스 운영 시 여유분이 고려된다. -> small
+- DB는 Agent를 추가하면 메모리가 거의 한계로 다다르기 때문에 느려질 수 있다. -> medium
 
 </details>
 
@@ -276,16 +280,16 @@ V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때�
 | 항목 | 값 | 근거 |
 |---|---|---|
 | Instance Type | `t4g` | 전 구간 I/O 대기형 → 버스터블 적합, 비용 절감 |
-| Architecture | `arm64` | 3대 기준 월 $22.77 절감 |
+| Architecture | `arm64` | 3대 기준 월 $22.77 비용 절감 |
 | AMI | ECS-optimized Amazon Linux 2023 arm64 | Docker + ECS Agent 사전 설치 |
 | Launch Type | ECS on EC2 | 운영 복잡도 감소 |
 | Network Mode | bridge | 단일 Host·단일 Task 구조 |
-| AZ | `ap-northeast-2a` | AZ 이중화 미적용 |
-| Subnet | Public Subnet | NAT·Bastion 비용 삭제 |
+| AZ | `ap-northeast-2a` 통일 | AZ 이중화 미적용 |
+| Subnet | Public Subnet 통일 | NAT·Bastion 비용 삭제 |
 
 ## 5-3. 컨테이너 별 제한 사항 및 설정
-> 해당 부분은 [[각 VM의 스펙|AWS-배포-설계#4-5. 각 VM의 스펙]]에서 계산했던 인스턴스 공통사항을 바탕으로 정리한다. <br>
-> 더불어 컨테이너에 설정해야하는 사항에 대해 서술한다.
+> 해당 부분은 [[각 VM의 스펙|AWS-배포-설계#5-2.-각-VM의-스펙-결정하기]]에서 계산했던 인스턴스 공통사항을 바탕으로 정리한다. <br>
+> 더불어 각 컨테이너에 설정해야하는 사항에 대해 정리한다.
 
 ## 5-3-1. 인스턴스별 Task 가용량
 
@@ -298,7 +302,7 @@ V1에서는 예상 Peak Traffic이 약 1.13 RPS 수준으로 높지 않기 때�
 | **CPU units** | **2,048** | **2,048** |
 
 - `ECS_RESERVED_MEMORY` : OS, Docker, ECS Agent, CloudWatch Agent
-- 미설정(기본 0) 시 ECS가 등록 메모리 전부를 Task에 배정 가능하다고 판단해, ECS Agent와 Docker daemon이 죽고 인스턴스가 클러스터에서 이탈한다.
+  - 미설정(기본 0) 시 ECS가 등록 메모리 전부를 Task에 배정 가능하다고 판단해, ECS Agent와 Docker daemon이 죽고 인스턴스가 클러스터에서 이탈한다.
 - 컨테이너 `cpu` 합계가 2,048을 넘으면 Task가 배치되지 않고 `PENDING`에 머문다.
 
 ## 5-3-2. BACKEND
@@ -564,7 +568,7 @@ redis          512 shares  →  25%  = 0.5 vCPU     ← 필요량 0.001 vCPU
 </details>
 
 # 6. 보안그룹
-### 6-0. 최종 결정
+### 6-0. 요약하기
 - VM을 분리했고, public subnet을 사용하기로 결정했기 때문에 최소한의 보안성을 지키기 위해 보안 그룹을 단단하게 설정해야 한다.
 - 각 인스턴스별로 통신할 수 있는 범위를 제한했다. 내부 통신은 IP/CIDR 대신 보안그룹 참조(SG 참조)로 지정해 인스턴스가 늘거나 IP가 바뀌어도 룰을 수정하지 않도록 했다.
 - 아웃바운드는 별도로 제한하지 않았다.
@@ -616,6 +620,8 @@ redis          512 shares  →  25%  = 0.5 vCPU     ← 필요량 0.001 vCPU
 
 # 7. Queue
 
+## 7-0. 요약하기
+
 AI 여행 일정 생성은 비동기 작업으로 처리하며, 요청과 결과 전달을 분리하기 위해 SQS Queue를 2개 사용한다.
 
 ```text
@@ -643,12 +649,12 @@ DB 저장
 
 ## 7-1. Queue 종류
 
-### 최종 결정
+### 구성 
 
 - **AI Job Queue:** Standard Queue
 - **AI Result Queue:** Standard Queue
 - **메시지 순서 보장:** 불필요
-- **중복 처리 방지:** `job_id` 기반 멱등 처리
+- **중복 처리 방지:** `job_id` 기반 멱등 처리 - enum으로 상태 관리
 
 <details>
 <summary>상세 근거</summary>
@@ -663,7 +669,7 @@ Standard Queue는 메시지가 중복 전달될 수 있으므로 `job_id`를 기
 
 ## 7-2. AI Job Queue
 
-### 최종 결정
+### 구성
 
 - **Queue Name:** `Audigo-AI-Job-Queue`
 - **Producer:** Backend
@@ -715,7 +721,7 @@ LLM Timeout, LLM 5xx, 일시적인 Network 오류는 SQS 재전달이 아닌 AI 
 
 ## 7-3. AI Result Queue
 
-### 최종 결정
+### 구성
 
 - **Queue Name:** `Audigo-AI-Result-Queue`
 - **Producer:** AI Worker
@@ -862,7 +868,7 @@ Backend 복구
 
 ## 7-5. 최종 실패 처리
 
-### 최종 결정
+### 구성
 
 - **AI 생성 3회 실패:** Job 실패 처리
 - **Backend Result 처리 3회 실패:** Job 실패 처리
@@ -902,7 +908,7 @@ Result Message 삭제
 
 ## 7-6. Worker Polling
 
-### 최종 결정
+### 구성
 
 * **Polling 방식:** Long Polling
 * **WaitTimeSeconds:** 20초
@@ -964,7 +970,7 @@ V1 운영 후 Queue Backlog 또는 가장 오래 대기한 Message 시간이 지
 
 AI Worker는 `Audigo-AI-Job-Queue`의 Message를 처리하고, 생성 결과는 `Audigo-AI-Result-Queue`를 통해 Backend에 전달한다.
 
-### 최종 결정
+### 구성
 
 * **AI Job Queue Message Delete 시점:**
   LLM 응답 검증과 Result Queue 전송이 모두 성공한 직후
@@ -990,7 +996,7 @@ SQS는 동일 Message를 중복 전달할 수 있으므로, Backend는 `job_id`�
 
 # 8. Web
 
-### 최종 결정
+### 구성
 
 * **Frontend Hosting:** Vercel
 * **Vercel Plan:** Pro — 배포 권한 1개
@@ -1031,19 +1037,16 @@ Vercel Hobby 플랜은 무료이지만 비상업적 개인 용도로 제한된�
 
 # 9. Secret / Configuration 관리
 
-Secret은 Source Code와 Git Repository에 저장하지 않는다.
-
-운영 환경의 Secret은 AWS Secrets Manager에 저장한다. ECS는 Task가 시작될 때 필요한 Secret을 한 번에 가져와 각 컨테이너의 환경변수로 주입한다.
-
-## 9-1. 최종 결정
-
+## 9-0. 요약하기
 - **Secret 저장 위치:** AWS Secrets Manager
+  - Source Code와 Git Repository에 저장하지 않음
+  - GitHub Actions(CI/CD)에는 운영 Secret을 저장하지 않음
+  - 로컬 개발 시 `.env`를 사용하고, Git에 저장하지 않음
 - **Secret 주입 방식:** ECS Task 시작 시 컨테이너 환경변수로 주입
-- **접근 제어:** ECS Task Execution Role에 필요한 Secret 접근 권한만 부여
-- **로컬 개발:** `.env` 사용, Git에 저장하지 않음
-- **CI/CD:** GitHub Actions에는 운영 Secret을 저장하지 않음
+  - AWS Secrets Manager에 저장
+  - **접근 제어:** ECS Task Execution Role에 필요한 Secret 접근 권한만 부여
 
-## 9-2. ECS Task별 주입 Secret
+## 9-1. Secret 관리
 
 | ECS Task | 주입 Secret |
 | --- | --- |
@@ -1051,21 +1054,15 @@ Secret은 Source Code와 Git Repository에 저장하지 않는다.
 | AI Worker | LLM API Key |
 | 해당 기능을 호출하는 Task | 기타 외부 API Key |
 
+## 9-2. Configuration 관리
+
 DB Host, DB Port, Redis Host, SQS Queue URL, AWS Region, LLM Model 이름 등은 Secret이 아닌 설정값이므로 일반 환경변수로 관리한다.
 
 Secret 값이 변경되면 ECS Service를 새로 배포하여 변경된 값을 가진 Task를 실행한다.
 
 # 10. Monitoring / Logging / Alarm
 
-V1에서는 Prometheus, Loki, Grafana 같은 별도 모니터링 서버를 구축하지 않는다.
-
-Backend, AI Worker, MySQL, Redis는 모두 **ECS on EC2**로 실행하고, Amazon CloudWatch 기반으로 로그 확인·장애 감지·이메일 알림을 구성한다.
-
-V1은 다중 인스턴스 고가용성보다 비용을 우선한다. 따라서 장애를 빠르게 발견하고 복구할 수 있도록 필요한 지표와 알림만 수집한다.
-
----
-
-## 10-1. 최종 결정
+## 10-0. 요약하기
 
 - **모니터링 플랫폼:** Amazon CloudWatch
 - **컨테이너 로그 수집:** ECS Task의 `awslogs` Log Driver
@@ -1078,18 +1075,19 @@ V1은 다중 인스턴스 고가용성보다 비용을 우선한다. 따라서 �
 - **알림 수신자:** Cloud 담당자 2명
 - **Container Insights Enhanced / EC2 Detailed Monitoring:** V1 미사용
 
-<details>
-<summary>상세 근거</summary>
+## 10-1. 모니터링을 하는 이유
+현재 우리 서비스는 경쟁사가 많기 때문에 사용자를 붙잡아두기 위한 모니터링을 통한 지속적인 업데이트가 필수이다.
+- 하지만 우리 서비스는 실제 사용자의 목소리를 들을 수 있는 창구가 존재하지 않아서 사용자가 어느 부분에서 이슈를 겪고있는 지 로그를 통해 확인해야 한다.
+- 현실적으로 적은 팀원(2명)이 항상 모니터링을 할 수 없기 때문에 알림 서비스를 이용해 관리한다. (95% 가용성 목표 달성을 위해)
 
-V1은 Backend, AI Worker, DB/Redis를 각각 단일 EC2에서 실행한다. 비용은 낮지만 각 EC2와 ECS Task가 장애 지점이 될 수 있다.
+v1은 고가용성보다 비용과 빠른 배포를 우선시하기 때문에 장애를 빠르게 발견할 수 있을 정도로 필요한 최소 지표만 수집한다.
+- 따라서 별도의 모니터링 서비스를 구축하는 게 아닌 기본 모니터링 시스템을 이용한다.
+- Backend, AI, DB 를 별도의 VM에서 관리하기 때문에 각 VM이 장애 지점이 될 수 있다.
+  - 자원 부족·Task 중단·Queue 적체·백업 실패를 빠르게 확인하고 복구하는 방식으로 운영한다.
 
-따라서 인스턴스를 이중화하는 대신, 자원 부족·Task 중단·Queue 적체·백업 실패를 빠르게 확인하고 복구하는 방식으로 운영한다.
+## 10-2. Monitoring
 
-</details>
-
----
-
-## 10-2. 수집 대상 및 지표
+### 수집 대상
 
 | 대상 | 수집 지표 또는 로그 | 목적 |
 | --- | --- | --- |
@@ -1102,27 +1100,16 @@ V1은 Backend, AI Worker, DB/Redis를 각각 단일 EC2에서 실행한다. 비�
 | MySQL / Redis | Error Log, Task 중단 | DB 및 Cache 장애 확인 |
 | Backup | 성공 / 실패 로그 | 데이터 복구 가능 여부 확인 |
 
-### 최종 결정
+### 상세 내용
 
 - EC2 CPU는 기본 `CPUUtilization` 지표를 사용한다.
-- EC2 Memory와 Disk는 CloudWatch Agent의 `mem_used_percent`, `disk_used_percent`를 사용한다.
+- EC2 Memory와 Disk는 CloudWatch Agent의 `mem_used_percent`, `disk_used_percent` 지표를 추가 설정해 사용한다.
 - DB Disk는 MySQL 데이터가 저장되는 EBS Mount Point를 기준으로 수집한다.
 - MySQL Connection, Slow Query, Redis 내부 Memory는 V1에서 지속 수집하지 않는다.
 
-<details>
-<summary>상세 근거</summary>
-
-EC2 기본 지표에는 CPU와 Status Check가 포함되지만 Memory와 Disk 사용률은 포함되지 않는다.
-
-CloudWatch Agent를 ECS `DAEMON` Service로 배포하면 ECS Cluster에 등록된 각 EC2에서 Agent Task가 하나씩 실행된다. 따라서 EC2마다 SSH로 Agent를 직접 설치하지 않는다.
-
-V1에서는 필요한 Host Memory와 Disk 지표만 수집해 Custom Metric 수와 비용을 제한한다.
-
-</details>
-
----
-
 ## 10-3. Logging
+
+### 수집 대상
 
 | 대상 | CloudWatch Log Group | 보관 기간 |
 | --- | --- | --- |
@@ -1132,7 +1119,7 @@ V1에서는 필요한 Host Memory와 Disk 지표만 수집해 Custom Metric 수�
 | Redis ECS Task | `/audigo/redis` | 7일 |
 | Backup Task 또는 Script | `/audigo/backup` | 7일 |
 
-### 최종 결정
+### 상세 내용
 
 - 모든 ECS Task는 `awslogs` Log Driver를 사용한다.
 - 일반 로그는 `stdout`, 오류 로그는 `stderr`로 출력한다.
@@ -1169,11 +1156,9 @@ AI Worker의 `AI_JOB_FAILED` 로그는 내부 Retry를 모두 사용한 뒤 최�
 
 </details>
 
----
-
 ## 10-4. ECS Health Check 및 복구
 
-### 최종 결정
+### 운영 구조
 
 - Backend, MySQL, Redis는 ECS Task Definition에 Container Health Check를 설정한다.
 - Backend와 FastAPI는 HTTP Health Endpoint를 이용하여 상태를 확인한다.
@@ -1182,7 +1167,7 @@ AI Worker의 `AI_JOB_FAILED` 로그는 내부 Retry를 모두 사용한 뒤 최�
 - ECS Service는 `desiredCount: 1`을 유지하도록 설정해 중단되거나 비정상인 Task를 교체한다.
 
 <details>
-<summary>상세 근거</summary>
+<summary>상세 내용</summary>
 
 Backend와 FastAPI는 HTTP 요청을 처리하는 Application이므로 각각 Health Endpoint를 통해 Process가 정상적으로 요청을 처리할 수 있는지 확인한다.
 
@@ -1202,8 +1187,6 @@ AI Worker는 SQS를 Long Polling하는 Worker이므로 별도의 HTTP Endpoint�
 따라서 AI 영역에서는 FastAPI HTTP Health Check + AI Worker Heartbeat Health Check + SQS 처리 지연 모니터링을 함께 사용한다.
 
 </details>
-
----
 
 ## 10-5. Alarm 및 이메일 알림
 
@@ -1249,8 +1232,6 @@ V1에서는 단일 Task 구조이므로 Task가 실제로 중단되면 즉시 �
 
 </details>
 
----
-
 ## 10-6. 비용 관리
 
 ### 최종 결정
@@ -1277,16 +1258,16 @@ SNS Email은 초기 사용량에서는 비용 부담이 낮고, 별도 협업 �
 
 이 구조는 V1의 비용과 구축 속도를 우선한 구조다. 아래 항목은 알려진 한계이며, 장애가 없다는 의미로 해석하면 안 된다.
 
-| 한계 | 현재 구조에서 발생하는 영향 | 다음 단계의 개선 방향 |
-| --- | --- | --- |
-| 단일 AZ·단일 EC2 | Backend, AI, DB 중 어느 Host 하나가 장애 나면 해당 역할 전체가 중단된다. ECS는 Task만 교체한다. | Multi-AZ, 역할별 다중 EC2, Auto Scaling |
-| 단일 Task·고정 Port | Backend 배포 중 기존 Task를 먼저 내려야 하므로 짧은 중단이 발생한다. | ALB, 동적 Port, 최소 2개 Task, Rolling 또는 Blue/Green 배포 |
-| DB와 Redis의 단일 Host | DB Host 장애가 데이터·Cache 모두에 영향을 준다. | RDS, ElastiCache 또는 별도 DB Host와 복제 전략 |
-| AI Worker 동시성 1 | 평균 처리 시간이 길거나 생성 요청이 몰리면 Queue 대기가 늘어난다. | 실제 LLM 처리 시간과 API Rate Limit을 확인한 뒤 Worker 동시성·Host 수 확장 |
-| SQS Standard at-least-once | Task 종료·Ack 실패 시 LLM 호출이 중복될 수 있다. | Durable Attempt 관리, Outbox, 멱등성 강화 |
-| DLQ 미사용 | 반복 실패 또는 잘못된 Message가 Main Queue에서 반복되며 Message Retention 이후 유실될 수 있다. | DLQ, Redrive 절차, Poison Message 알림 추가 |
-| DB와 SQS 비원자성 | DB에만 남고 Queue로 전송되지 않은 Job이 생길 수 있다. | Transactional Outbox 또는 재조정 Worker |
-| Public Subnet | SG 설정 실수나 Host 취약점이 외부 노출로 이어질 수 있다. | Private Subnet, NAT 또는 VPC Endpoint, Bastion/SSM 중심 운영 |
-| 7일 로그 보관 | 장기 장애 분석과 감사 추적이 어렵다. | S3 Archive 또는 보관 기간 연장 |
-| Email 중심 알림 | 담당자가 즉시 확인하지 못하면 복구가 지연될 수 있다. | 슬랙이나 디코로 실제 핸드폰으로 알림이 올 수 있도록 개선 |
-| Backup 성공 검증 부족 | 실패 로그만으로는 스케줄러가 아예 실행되지 않은 상황을 완전히 감지하지 못한다. | 관리형 DB, Backup 검증 프로세스 구축 |
+| 한계 | 현재 구조에서 발생하는 영향 |
+| --- | --- |
+| 단일 AZ·단일 EC2 | Backend, AI, DB 중 어느 Host 하나가 장애 나면 해당 역할 전체가 중단된다. ECS는 Task만 교체한다. |
+| 단일 Task·고정 Port | Backend 배포 중 기존 Task를 먼저 내려야 하므로 짧은 중단이 발생한다. |
+| DB와 Redis의 단일 Host | DB Host 장애가 데이터·Cache 모두에 영향을 준다. |
+| AI Worker 동시성 1 | 평균 처리 시간이 길거나 생성 요청이 몰리면 Queue 대기가 늘어난다. |
+| SQS Standard at-least-once | Task 종료·Ack 실패 시 LLM 호출이 중복될 수 있다. |
+| DLQ 미사용 | 반복 실패 또는 잘못된 Message가 Main Queue에서 반복되며 Message Retention 이후 유실될 수 있다. |
+| DB와 SQS 비원자성 | DB에만 남고 Queue로 전송되지 않은 Job이 생길 수 있다. |
+| Public Subnet | SG 설정 실수나 Host 취약점이 외부 노출로 이어질 수 있다. |
+| 7일 로그 보관 | 장기 장애 분석과 감사 추적이 어렵다. |
+| Email 중심 알림 | 담당자가 즉시 확인하지 못하면 복구가 지연될 수 있다. |
+| Backup 성공 검증 부족 | 실패 로그만으로는 스케줄러가 아예 실행되지 않은 상황을 완전히 감지하지 못한다. |
