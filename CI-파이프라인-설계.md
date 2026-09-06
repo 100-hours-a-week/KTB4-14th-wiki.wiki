@@ -30,6 +30,10 @@ CI에서는 Docker Hub에 Image를 Push하지 않는다.
 
 # 1. CI 도구 선택
 
+## CI 결론
+#️⃣ 우리는 현재 Source Code를 GitHub에서 관리하고 있고, 별도의 CI Server 없이 Docker Build와 ARM64 Build를 바로 구성할 수 있기 때문에 GitHub Actions를 선택했다.
+
+
 ## 1-1. CI 도구 비교
 
 CI 도구는 다음 네 가지를 비교했다.
