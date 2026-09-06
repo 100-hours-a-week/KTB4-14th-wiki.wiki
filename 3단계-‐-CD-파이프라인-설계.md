@@ -1,10 +1,23 @@
-# 3단계. CD 파이프라인 설계
+> 이 페이지에서는 안정성을 위한 잦은 배포 운영 환경에서 CD를 어떻게 구성할 지 정의한다.
 
-# 1. CD 적용 방식
+# 0. CD 구성 이유
+우리 서비스는 경쟁사가 많기 때문에 빠른 배포로 사용자 유입을 시작해야 한다.
 
-## 최종 결정
+하지만 빠른 배포는 서비스의 완성도가 미흡할 수 있다. E2E 서비스 특성 상 개발자가 배포 과정에서 미처 찾지 못한 버그가 많을 수 있다.<br>
+이를 해결하기 위해서 모니터링을 통해 잦은 버그 수정 및 잦은 배포가 이루어질 것이라 예상된다.
 
-V1에서는 **Continuous Deployment가 아닌 Continuous Delivery 방식**으로 운영한다.
+때문에 우리는 여러 번 반복될 배포 과정을 통일해 사람이 함으로써 발생되는 실수를 줄이고, 배포 과정을 자동화 해 개발자가 다른 부분에 더 신경쓸 수 있도록 CD를 구성한다.
+
+# 1. 요약하기
+
+V1에서는 **Continuous Delivery 방식**으로 운영한다.
+- 현재 서비스 인프라가 컨테이너로 관리되고 있고, 비용 절감을 위해 단 하나의 서비스만 돌아갈 수 있는 자원을 가진 VM으로 구성되어있다.
+  - 때문에 두 개 이상의 컨테이너를 동시에 띄워야 하는 무중단 배포가 어려운 상황이다.
+  - 배포 실행 자체는 ECS가 담당하므로 개발자가 배포 과정을 직접 수행하지는 않는다. 다만 배포마다 다운타임이 발생하므로, 머지될 때마다 프로덕션에 반영하는 Continuous Deployment를 적용하면 커밋 빈도가 곧 다운타임 빈도가 된다.
+  - 따라서 변경사항을 모아 사용자가 적은 시간대에 반영해야 하며, "어디까지의 변경을 언제 내보낼지"를 사람이 결정하는 승인 게이트가 필요하다.
+  - 즉 빌드·테스트·이미지 푸시까지는 자동화하되 프로덕션 반영은 수동 트리거로 두는 Continuous Delivery 방식을 채택한다.
+
+# 2. CD 구성하기
 
 ```text
 Main Merge
@@ -20,21 +33,19 @@ Cloud 담당자 확인
 Production Deploy
 ```
 
-Main Branch에 코드가 Merge되면 CI를 통해 배포 가능한 Docker Image까지 자동으로 생성한다.
+- Main Branch에 코드가 Merge되면 CI를 통해 배포 가능한 Docker Image까지 자동으로 생성한다.
 
-다만 Image가 생성되었다고 바로 Production에 배포하지는 않는다. 운영 배포 시점은 Cloud 담당자가 배포할 Version을 확인한 뒤 결정한다.
+- 다만 Image가 생성되었다고 바로 Production에 배포하지는 않는다. 운영 배포 시점은 Cloud 담당자가 배포할 Version을 확인한 뒤 결정한다.
 
-현재 Backend와 AI는 각각 하나의 ECS Task로 운영하기 때문에 잘못된 Version이 배포되면 서비스 중단으로 바로 이어질 수 있다. 또한 V1에서는 Unit Test나 Integration Test를 자동화하지 않기 때문에 CI 성공만으로 기능 전체가 정상이라고 판단하기 어렵다.
+- 현재 Backend와 AI는 각각 하나의 ECS Task로 운영하기 때문에 잘못된 Version이 배포되면 서비스 중단으로 바로 이어질 수 있다. 또한 V1에서는 Unit Test나 Integration Test를 자동화하지 않기 때문에 CI 성공만으로 기능 전체가 정상이라고 판단하기 어렵다.
 
-그렇다고 배포할 때마다 EC2에 직접 접속해서 명령어를 실행하면 사람마다 배포 방법이 달라질 수 있다.
+- 그렇다고 배포할 때마다 EC2에 직접 접속해서 명령어를 실행하면 사람마다 배포 방법이 달라질 수 있다.
 
-따라서 V1에서는 **배포 여부는 사람이 결정하고, 배포가 시작된 이후의 과정은 GitHub Actions를 통해 자동화한다.**
-
----
+- 따라서 V1에서는 **배포 여부는 사람이 결정하고, 배포가 시작된 이후의 과정은 GitHub Actions를 통해 자동화한다.**
 
 # 2. CD Trigger 및 승인
 
-## 최종 결정
+## 구성
 
 - **CI 실행:** Main Merge 시 자동
 - **Production 배포:** 수동 실행
@@ -53,8 +64,6 @@ audigo-backend:sha-a12bc34
 Cloud 담당자는 배포할 Commit을 확인한 뒤 GitHub Actions의 Production Deploy Workflow를 실행한다.
 
 이렇게 하면 어떤 코드가 운영 환경에 배포되는지 배포 전에 확인할 수 있고, 문제가 발생했을 때 이전 Version도 쉽게 찾을 수 있다.
-
----
 
 # 3. AWS 배포 인증
 
@@ -89,8 +98,6 @@ DB Password, JWT Secret, OAuth Secret, LLM API Key와 같은 Application Secret�
 
 이 값들은 기존 설계대로 AWS Secrets Manager에 저장하고 ECS Task 실행 시 Container에 전달한다.
 
----
-
 # 4. CD 배포 대상
 
 Application 배포 대상은 Backend와 AI ECS Service로 한정한다.
@@ -115,8 +122,6 @@ MySQL과 Redis는 일반적인 Application 배포 대상에 포함하지 않는�
 DB나 Redis 설정 변경이 필요한 경우에는 Application CD와 분리해서 진행한다.
 
 DB Schema 변경이 필요한 경우도 동일하게 별도의 Migration 작업으로 관리한다.
-
----
 
 # 5. 배포 전략
 
@@ -160,8 +165,6 @@ maximumPercent: 100
 기존 Task를 먼저 종료한 뒤 신규 Task가 실행되기 때문에 배포 중에는 짧은 Downtime이 발생할 수 있다.
 
 V1에서는 무중단 배포를 위해 추가 EC2나 ALB를 구성하기보다 이 정도의 중단을 허용하고 비용과 운영 복잡도를 줄인다.
-
----
 
 # 6. 전체 CD Pipeline
 
@@ -538,16 +541,16 @@ ROLLBACK --> ECS
 
 그만큼 다음과 같은 한계가 있다.
 
-| 한계 | 현재 영향 | 이후 개선 방향 |
-| --- | --- | --- |
-| 자동화 Test 미사용 | Build에는 성공하지만 기능 오류를 CI에서 발견하지 못할 수 있음 | 핵심 기능부터 Unit / Integration Test 추가 |
-| 단일 Backend Task | 배포 중 짧은 Downtime 발생 | Task 다중화 + ALB |
-| 단일 AI Task | FastAPI나 Worker 중 하나에 문제가 생겨도 Task 전체가 재시작됨 | 필요 시 FastAPI / Worker Service 분리 |
-| 단일 EC2 | EC2 자체 장애가 발생하면 Application Rollback만으로 복구할 수 없음 | 다중 EC2 구성 |
-| ALB 미사용 | Traffic Switching을 이용한 Blue-Green 배포가 어려움 | ALB 도입 |
-| 신규/기존 Task 동시 실행 어려움 | 무중단 Rolling 배포가 어려움 | 추가 Capacity 확보 |
-| Worker Heartbeat | Process 생존은 확인하지만 실제 AI Job 성공까지 보장하지 않음 | Queue 적체 및 Job 성공률 모니터링 강화 |
-| Docker Hub Public | Application Image가 공개됨 | 필요하면 ECR Private으로 변경 |
-| 수동 Production 배포 | 배포할 때 Cloud 담당자가 직접 실행해야 함 | 배포 안정화 후 Continuous Deployment 검토 |
-| DB Migration | Application Rollback과 DB Schema Rollback을 함께 처리하기 어려울 수 있음 | Backward-compatible Migration 적용 |
-| Smoke Check 범위 제한 | 전체 기능의 정상 여부까지 확인하지 못함 | Integration / E2E Test 추가 |
+| 한계 | 현재 영향 |
+| --- | --- |
+| 자동화 Test 미사용 | Build에는 성공하지만 기능 오류를 CI에서 발견하지 못할 수 있음 |
+| 단일 Backend Task | 배포 중 짧은 Downtime 발생 |
+| 단일 AI Task | FastAPI나 Worker 중 하나에 문제가 생겨도 Task 전체가 재시작됨 |
+| 단일 EC2 | EC2 자체 장애가 발생하면 Application Rollback만으로 복구할 수 없음 |
+| ALB 미사용 | Traffic Switching을 이용한 Blue-Green 배포가 어려움 |
+| 신규/기존 Task 동시 실행 어려움 | 무중단 Rolling 배포가 어려움 |
+| Worker Heartbeat | Process 생존은 확인하지만 실제 AI Job 성공까지 보장하지 않음 |
+| Docker Hub Public | Application Image가 공개됨 |
+| 수동 Production 배포 | 배포할 때 Cloud 담당자가 직접 실행해야 함 |
+| DB Migration | Application Rollback과 DB Schema Rollback을 함께 처리하기 어려울 수 있음 |
+| Smoke Check 범위 제한 | 전체 기능의 정상 여부까지 확인하지 못함 |
