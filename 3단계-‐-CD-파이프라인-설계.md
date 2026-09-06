@@ -1,75 +1,284 @@
-> 이 페이지에서는 안정성을 위한 잦은 배포 운영 환경에서 CD를 어떻게 구성할 지 정의한다.
+# 3단계. CD 파이프라인 설계
+
+> 이 페이지에서는 `main`에 반영된 Source Code를 운영용 Docker Image로 Build하고 Docker Hub에 Push한 뒤 ECS에 배포하는 과정을 정의한다.
 
 # 0. CD 구성 이유
-우리 서비스는 경쟁사가 많기 때문에 빠른 배포로 사용자 유입을 시작해야 한다.
 
-하지만 빠른 배포는 서비스의 완성도가 미흡할 수 있다. E2E 서비스 특성 상 개발자가 배포 과정에서 미처 찾지 못한 버그가 많을 수 있다.<br>
-이를 해결하기 위해서 모니터링을 통해 잦은 버그 수정 및 잦은 배포가 이루어질 것이라 예상된다.
+V1에서는 기능 수정과 배포가 자주 이루어질 것으로 예상한다.
 
-때문에 우리는 여러 번 반복될 배포 과정을 통일해 사람이 함으로써 발생되는 실수를 줄이고, 배포 과정을 자동화 해 개발자가 다른 부분에 더 신경쓸 수 있도록 CD를 구성한다.
+배포할 때마다 개발자가 EC2에 직접 접속해 Image를 교체하면 배포 방법이 사람마다 달라질 수 있고, 반복되는 작업에서 실수가 발생할 수 있다.
 
-# 1. 요약하기
+따라서 실제 배포 과정은 GitHub Actions를 이용해 자동화한다.
 
-V1에서는 **Continuous Delivery 방식**으로 운영한다.
-- 현재 서비스 인프라가 컨테이너로 관리되고 있고, 비용 절감을 위해 단 하나의 서비스만 돌아갈 수 있는 자원을 가진 VM으로 구성되어있다.
-  - 때문에 두 개 이상의 컨테이너를 동시에 띄워야 하는 무중단 배포가 어려운 상황이다.
-  - 배포 실행 자체는 ECS가 담당하므로 개발자가 배포 과정을 직접 수행하지는 않는다. 다만 배포마다 다운타임이 발생하므로, 머지될 때마다 프로덕션에 반영하는 Continuous Deployment를 적용하면 커밋 빈도가 곧 다운타임 빈도가 된다.
-  - 따라서 변경사항을 모아 사용자가 적은 시간대에 반영해야 하며, "어디까지의 변경을 언제 내보낼지"를 사람이 결정하는 승인 게이트가 필요하다.
-  - 즉 빌드·테스트·이미지 푸시까지는 자동화하되 프로덕션 반영은 수동 트리거로 두는 Continuous Delivery 방식을 채택한다.
+다만 Production 배포 시점까지 자동화하지는 않는다.
 
-# 2. CD 구성하기
+`develop → main` Pull Request에서 배포할 변경사항을 정리하고, `main`에 Merge된 이후 Cloud 담당자가 배포 시점을 결정해 CD Workflow를 직접 실행한다.
+
+따라서 V1에서는 **Continuous Delivery 방식**으로 운영한다.
 
 ```text
-Main Merge
-    ↓
-CI
-    ↓
-Docker Image 생성
-    ↓
+feat/*
+   ↓ PR
+develop
+   ↓ PR
+main
+   ↓
 배포 대기
-    ↓
-Cloud 담당자 확인
-    ↓
+   ↓
+Cloud 담당자 수동 실행
+   ↓
 Production Deploy
 ```
 
-- Main Branch에 코드가 Merge되면 CI를 통해 배포 가능한 Docker Image까지 자동으로 생성한다.
+---
 
-- 다만 Image가 생성되었다고 바로 Production에 배포하지는 않는다. 운영 배포 시점은 Cloud 담당자가 배포할 Version을 확인한 뒤 결정한다.
+# 1. CD 적용 방식
 
-- 현재 Backend와 AI는 각각 하나의 ECS Task로 운영하기 때문에 잘못된 Version이 배포되면 서비스 중단으로 바로 이어질 수 있다. 또한 V1에서는 Unit Test나 Integration Test를 자동화하지 않기 때문에 CI 성공만으로 기능 전체가 정상이라고 판단하기 어렵다.
+## 최종 결정
 
-- 그렇다고 배포할 때마다 EC2에 직접 접속해서 명령어를 실행하면 사람마다 배포 방법이 달라질 수 있다.
-
-- 따라서 V1에서는 **배포 여부는 사람이 결정하고, 배포가 시작된 이후의 과정은 GitHub Actions를 통해 자동화한다.**
-
-# 2. CD Trigger 및 승인
-
-## 구성
-
-- **CI 실행:** Main Merge 시 자동
-- **Production 배포:** 수동 실행
-- **실행 방식:** GitHub Actions `workflow_dispatch`
-- **배포 Version:** Commit SHA
+- **CD:** GitHub Actions
+- **실행 방식:** `workflow_dispatch`
+- **배포 Source:** `main`에 반영된 Commit
 - **배포 담당:** Cloud 담당자
+- **Image Build:** Docker Buildx
+- **Image Architecture:** `linux/arm64`
+- **Registry:** Docker Hub Public
+- **Image Tag:** Commit SHA + Semantic Version
 
-배포할 때는 `latest`가 아니라 CI에서 생성된 특정 Commit SHA의 Image를 사용한다.
+CI에서는 `feat/* → develop` Pull Request에서 Docker Build 가능 여부만 확인한다.
 
-예시는 다음과 같다.
+실제 운영에 사용할 Docker Image는 CD를 실행할 때 다시 Build한다.
+
+```text
+CI
+
+feat/* → develop PR
+        ↓
+Docker Build
+        ↓
+Success / Failure
+        ↓
+Docker Hub Push X
+```
+
+```text
+CD
+
+main
+ ↓
+Cloud 담당자 배포 실행
+ ↓
+Docker Build
+ ↓
+Tag 지정
+ ↓
+Docker Hub Push
+ ↓
+ECS Deploy
+```
+
+---
+
+# 2. CD Trigger 및 배포 Version
+
+Production 배포는 `main` Merge만으로 자동 실행하지 않는다.
+
+Cloud 담당자가 GitHub Actions의 CD Workflow를 직접 실행한다.
+
+CD 실행 시 다음 두 값을 기준으로 배포 Version을 정한다.
+
+- 배포할 `main` Commit SHA
+- Release Version
+
+예를 들어 다음 Commit을 `v1.0.0`으로 배포한다고 가정한다.
+
+```text
+Commit SHA
+a12bc34
+
+Release Version
+v1.0.0
+```
+
+CD는 해당 Commit을 Checkout한 뒤 Docker Image를 Build한다.
+
+이를 통해 CI에서 검증했던 코드와 다른 Branch의 코드가 운영에 배포되지 않도록 한다.
+
+---
+
+# 3. Docker Image Build
+
+Dockerfile은 Source Code만 있으면 최종 Runtime Image까지 만들 수 있도록 구성한다.
+
+따라서 CD에서도 별도의 Application Build 단계를 두지 않고 Docker Build를 수행한다.
+
+```text
+Source Checkout
+      ↓
+Docker Buildx
+      ↓
+Dependency 설치
+      ↓
+Application Build
+      ↓
+ARM64 Runtime Image 생성
+```
+
+운영 ECS EC2가 `t4g` 기반 ARM64 Architecture이므로 다음 Platform으로 Build한다.
+
+```text
+linux/arm64
+```
+
+CI에서도 동일한 Docker Build 과정을 사용하지만, CI에서 Build한 Image를 그대로 가져오지는 않는다.
+
+Production 배포에서는 선택한 `main` Commit을 다시 Checkout하여 운영 Image를 새로 Build한다.
+
+---
+
+# 4. Docker Image 관리
+
+## 4-1. Registry
+
+Docker Image는 Docker Hub Public에서 관리한다.
+
+Repository는 다음과 같이 사용한다.
+
+```text
+Docker Hub
+
+audigo-backend
+audigo-ai
+```
+
+Docker Hub Push에 사용하는 Access Token은 GitHub Actions Secret에 저장한다.
+
+Application Secret은 Docker Image에 포함하지 않는다.
+
+---
+
+## 4-2. Image Tag
+
+CD에서 Docker Image를 한 번 Build한 뒤 **같은 Image에 두 개의 Tag를 지정한다.**
+
+Backend 예시는 다음과 같다.
 
 ```text
 audigo-backend:sha-a12bc34
+audigo-backend:v1.0.0
 ```
 
-Cloud 담당자는 배포할 Commit을 확인한 뒤 GitHub Actions의 Production Deploy Workflow를 실행한다.
+AI도 동일한 방식으로 관리한다.
 
-이렇게 하면 어떤 코드가 운영 환경에 배포되는지 배포 전에 확인할 수 있고, 문제가 발생했을 때 이전 Version도 쉽게 찾을 수 있다.
+```text
+audigo-ai:sha-a12bc34
+audigo-ai:v1.0.0
+```
 
-# 3. AWS 배포 인증
+두 Tag는 서로 다른 Image를 만드는 것이 아니라 동일한 Image를 가리킨다.
 
-GitHub Actions에서 AWS에 접근할 때 장기간 사용하는 Access Key를 GitHub에 저장하지 않는다.
+---
 
-GitHub OIDC를 통해 필요한 시점에 AWS IAM Role을 사용하도록 구성한다.
+## 4-3. Commit SHA Tag
+
+Commit SHA는 Docker Image와 실제 Source Code를 연결하기 위해 사용한다.
+
+```text
+Docker Image
+     ↓
+sha-a12bc34
+     ↓
+GitHub Commit
+```
+
+운영 장애가 발생했을 때 실제 어떤 코드가 배포되어 있는지 확인할 수 있다.
+
+ECS Task Definition에서는 배포 대상을 명확하게 추적하기 위해 SHA Tag를 기준으로 Image를 지정한다.
+
+---
+
+## 4-4. Semantic Version
+
+Semantic Version은 Release를 사람이 쉽게 구분하기 위해 사용한다.
+
+```text
+v1.0.0
+v1.0.1
+v1.1.0
+v2.0.0
+```
+
+기본 기준은 다음과 같다.
+
+```text
+v1.0.0
+│ │ └─ Patch
+│ └─── Minor
+└───── Major
+```
+
+- 버그 수정: `v1.0.0 → v1.0.1`
+- 기능 추가: `v1.0.0 → v1.1.0`
+- 호환되지 않는 큰 변경: `v1.0.0 → v2.0.0`
+
+이미 사용한 Release Version은 다른 Image에 다시 사용하지 않는다.
+
+---
+
+## 4-5. `latest` 사용 여부
+
+운영 배포에서는 `latest` Tag를 사용하지 않는다.
+
+`latest`는 Image 내용이 변경되어도 Tag 이름이 같기 때문에 실제 어떤 Version이 배포되어 있는지 확인하기 어렵다.
+
+따라서 다음 두 Tag를 사용한다.
+
+```text
+Source 추적
+→ sha-a12bc34
+
+Release 확인
+→ v1.0.0
+```
+
+---
+
+## 4-6. Image 보관
+
+Rollback을 위해 최소한 다음 Image는 삭제하지 않는다.
+
+- 현재 운영 중인 Version
+- 이전 정상 Version
+
+V1에서는 Image 생성량이 많지 않기 때문에 그 외 오래된 Image는 필요에 따라 정리한다.
+
+---
+
+# 5. Docker Hub Push
+
+Docker Image Build가 성공하면 SHA와 Semantic Version Tag를 지정한 뒤 Docker Hub에 Push한다.
+
+```text
+Docker Build
+     ↓
+동일 Image
+├─ sha-a12bc34
+└─ v1.0.0
+     ↓
+Docker Hub Push
+```
+
+Docker Build 또는 Push에 실패하면 ECS 배포 단계로 진행하지 않는다.
+
+따라서 Registry에 정상적인 운영 Image가 생성된 경우에만 실제 ECS 배포를 시작한다.
+
+---
+
+# 6. AWS 배포 인증
+
+Docker Hub Push가 끝난 뒤 GitHub Actions에서 AWS에 접근한다.
+
+AWS Access Key를 GitHub에 장기간 저장하지 않고 GitHub OIDC를 통해 IAM Deploy Role을 사용한다.
 
 ```text
 GitHub Actions
@@ -81,55 +290,38 @@ AWS IAM Deploy Role
 ECS
 ```
 
-Deploy Role에는 배포에 필요한 권한만 부여한다.
+Deploy Role에는 ECS 배포에 필요한 권한만 부여한다.
 
-예를 들어 다음과 같은 권한이 필요하다.
+DB Password, JWT Secret, OAuth Secret, LLM API Key 등 Application Secret은 GitHub Actions에서 관리하지 않는다.
 
-```text
-ecs:DescribeServices
-ecs:DescribeTaskDefinition
-ecs:RegisterTaskDefinition
-ecs:UpdateService
-ecs:DescribeTasks
-iam:PassRole
-```
+Application Secret은 AWS Secrets Manager에서 관리하고 ECS Task 실행 시 Container에 전달한다.
 
-DB Password, JWT Secret, OAuth Secret, LLM API Key와 같은 Application Secret은 GitHub Actions에서 관리하지 않는다.
+---
 
-이 값들은 기존 설계대로 AWS Secrets Manager에 저장하고 ECS Task 실행 시 Container에 전달한다.
+# 7. CD 배포 대상
 
-# 4. CD 배포 대상
-
-Application 배포 대상은 Backend와 AI ECS Service로 한정한다.
+Application CD 대상은 Backend와 AI ECS Service이다.
 
 ```text
 Backend ECS Service
 AI ECS Service
 ```
 
-AI ECS Service에서는 하나의 Task 안에 FastAPI와 AI Worker Container를 함께 실행한다.
+MySQL과 Redis는 일반적인 Application CD 대상에 포함하지 않는다.
 
-```text
-AI ECS Task
-├─ FastAPI Container
-└─ AI Worker Container
-```
+DB 또는 Redis 설정 변경이 필요한 경우에는 별도의 운영 작업으로 진행한다.
 
-FastAPI와 AI Worker는 같은 `audigo-ai` Image를 사용하기 때문에 AI Image가 변경되면 두 Container가 같은 Version으로 함께 배포된다.
+DB Schema Migration도 Application 배포와 구분해서 관리한다.
 
-MySQL과 Redis는 일반적인 Application 배포 대상에 포함하지 않는다.
+---
 
-DB나 Redis 설정 변경이 필요한 경우에는 Application CD와 분리해서 진행한다.
-
-DB Schema 변경이 필요한 경우도 동일하게 별도의 Migration 작업으로 관리한다.
-
-# 5. 배포 전략
+# 8. ECS 배포 전략
 
 ## 최종 결정
 
 V1에서는 Blue-Green이나 Canary 배포를 사용하지 않는다.
 
-현재 배포 환경은 다음과 같다.
+현재 환경은 다음과 같다.
 
 - Backend / AI 역할별 단일 EC2
 - ECS Service `desiredCount: 1`
@@ -138,9 +330,9 @@ V1에서는 Blue-Green이나 Canary 배포를 사용하지 않는다.
 - 기존 Task와 신규 Task를 동시에 실행할 여유 자원을 보장하지 않음
 - `bridge` Network Mode와 고정 Host Port 사용
 
-특히 `bridge` Mode에서 고정 Host Port를 사용하고 있기 때문에 기존 Task가 Port를 사용하고 있는 상태에서는 같은 Port를 사용하는 신규 Task를 동시에 실행하기 어렵다.
+기존 Task가 고정 Host Port를 사용하고 있기 때문에 동일한 Port를 사용하는 신규 Task를 동시에 실행하지 않는다.
 
-따라서 V1에서는 기존 Task를 먼저 종료한 뒤 신규 Task를 실행하는 방식으로 배포한다.
+기존 Task를 종료한 뒤 신규 Task를 실행한다.
 
 ```text
 Old Task
@@ -154,7 +346,7 @@ Health Check
 Service
 ```
 
-ECS Service의 Deployment Configuration은 다음과 같이 구성한다.
+ECS Service는 다음 방향으로 구성한다.
 
 ```text
 desiredCount: 1
@@ -162,29 +354,32 @@ minimumHealthyPercent: 0
 maximumPercent: 100
 ```
 
-기존 Task를 먼저 종료한 뒤 신규 Task가 실행되기 때문에 배포 중에는 짧은 Downtime이 발생할 수 있다.
+따라서 배포 과정에서 짧은 Downtime이 발생할 수 있다.
 
-V1에서는 무중단 배포를 위해 추가 EC2나 ALB를 구성하기보다 이 정도의 중단을 허용하고 비용과 운영 복잡도를 줄인다.
+V1에서는 무중단 배포를 위해 추가 EC2나 ALB를 구성하기보다 짧은 배포 중단을 허용하고 비용과 운영 복잡도를 줄인다.
 
-# 6. 전체 CD Pipeline
+---
+
+# 9. 전체 CD Pipeline
 
 ```mermaid
 flowchart TD
 
-A[Main Merge]
-B[CI Build]
-C[Docker Image<br/>Commit SHA]
-D[Docker Hub]
-E[Production Deploy 실행]
-F[GitHub OIDC]
-G[현재 Task Definition 확인]
-H[신규 Task Definition 등록]
-I[ECS Service Update]
-J[신규 ECS Task 실행]
-K[Health Check / Smoke Check]
-L[Deployment Success]
-M[Rollback]
-N[Previous Task Definition]
+A[main]
+B[Cloud 담당자 수동 배포]
+C[배포 Commit Checkout]
+D[Docker Buildx<br/>linux/arm64]
+E[SHA + Semantic Version Tag]
+F[Docker Hub Push]
+G[GitHub OIDC]
+H[현재 Task Definition 확인]
+I[신규 Task Definition 등록]
+J[ECS Service Update]
+K[신규 ECS Task 실행]
+L[Health / Smoke Check]
+M[Deployment Success]
+N[Rollback]
+O[Previous Task Definition]
 
 A --> B
 B --> C
@@ -196,72 +391,33 @@ G --> H
 H --> I
 I --> J
 J --> K
+K --> L
 
-K -->|Success| L
-K -->|Failure| M
-M --> N
-N --> I
+L -->|Success| M
+L -->|Failure| N
+N --> O
+O --> J
 ```
 
 ---
 
-# 7. Backend 배포 절차
+# 10. Backend 배포 검증
 
-Backend 배포는 다음 순서로 진행한다.
+Backend는 신규 Task가 실행된 뒤 다음 항목을 확인한다.
 
-```text
-배포 실행
-    ↓
-현재 Task Definition Revision 확인
-    ↓
-이전 정상 Revision 기록
-    ↓
-새 Commit SHA Image로 Task Definition 등록
-    ↓
-ECS Service Update
-    ↓
-기존 Backend Task 종료
-    ↓
-신규 Backend Task 시작
-    ↓
-Container Health Check
-    ↓
-HTTP Health Check
-    ↓
-Smoke Check
-```
-
-배포 전에 현재 사용 중인 Task Definition Revision을 기록해 두는 이유는 신규 Version에 문제가 생겼을 때 바로 이전 Version으로 되돌리기 위해서다.
-
----
-
-# 8. 배포 검증
-
-신규 Task가 실행됐다고 해서 바로 배포 성공으로 보지는 않는다.
-
-Task와 Container가 정상적으로 실행되고 실제 요청까지 처리할 수 있는지 확인한 뒤 배포를 완료한다.
-
-## 8-1. Backend
-
-Backend는 다음 항목을 확인한다.
-
-### ECS Task 상태
+## ECS Task
 
 ```text
 RUNNING
 ```
 
-신규 Task가 정상적으로 실행 중인지 확인한다.
-
-### Container Health Check
+## Container Health Check
 
 ```text
 HEALTHY
 ```
 
-ECS Task Definition에 설정한 Container Health Check를 통과했는지 확인한다.
-
-### HTTP Health Check
+## HTTP Health Check
 
 ```text
 GET /health
@@ -269,288 +425,189 @@ GET /health
 HTTP 200
 ```
 
-`/health` Endpoint를 통해 Spring Boot Application이 HTTP 요청을 정상적으로 처리할 수 있는지 확인한다.
+Application 내부 Health Check에는 외부 API 상태를 포함하지 않는다.
 
-Health Check에는 외부 API의 상태를 포함하지 않는다.
+외부 서비스의 일시적인 장애 때문에 정상적인 Backend Container가 재시작되는 것을 막기 위해서다.
 
-외부 API가 일시적으로 장애가 발생했을 때 Backend 자체 장애로 판단하면 정상적인 Container까지 반복해서 재시작될 수 있기 때문이다.
+## Smoke Check
 
-### Smoke Check
+배포 후 GitHub Actions에서 Backend의 공개 HTTPS Endpoint를 호출한다.
 
-V1에서는 별도의 E2E Test Code를 작성하지 않는다.
+```text
+https://<Backend Domain>/health
+```
 
-대신 배포가 끝난 직후 GitHub Actions에서 최소한의 HTTP 요청을 보내 실제 Application에 접근할 수 있는지 확인한다.
+이를 통해 Application Process뿐 아니라 실제 외부 요청이 Backend까지 도달할 수 있는지도 확인한다.
 
-기본적으로 `/health`를 확인하고, 운영 데이터에 영향을 주지 않는 조회 API가 있다면 추가로 확인할 수 있다.
-
-Smoke Check는 기능 전체를 검증하기 위한 Test라기보다 **배포 직후 Application이 최소한의 요청을 처리할 수 있는지 확인하기 위한 절차**로 사용한다.
+Smoke Check는 기능 전체를 검증하기 위한 Test가 아니라 **배포 직후 Application에 정상적으로 접근할 수 있는지 확인하는 과정**으로 사용한다.
 
 ---
 
-## 8-2. AI
+# 11. AI 배포 검증
 
-AI Task에는 FastAPI와 AI Worker가 같이 실행된다.
+AI Task는 현재 구성한 Container별 Health Check를 기준으로 확인한다.
 
-두 Container는 동작 방식이 다르기 때문에 Health Check도 각각 다르게 구성한다.
-
-### FastAPI
-
-FastAPI는 HTTP Server이므로 `/health` Endpoint를 사용한다.
+FastAPI는 HTTP Health Endpoint를 확인한다.
 
 ```text
 GET /health
-       ↓
+      ↓
 HTTP 200
-       ↓
-FastAPI HEALTHY
 ```
 
-Backend와 마찬가지로 LLM API 등의 외부 서비스 상태는 Health Check에 포함하지 않는다.
-
-외부 서비스 장애 때문에 정상적으로 동작 중인 FastAPI Container까지 재시작되는 것을 막기 위해서다.
-
-### AI Worker
-
-AI Worker는 HTTP Server가 아니라 SQS Message를 Long Polling하는 Process이다.
-
-따라서 별도의 HTTP Endpoint를 만들기보다 Worker가 정상적으로 실행 중인지 Heartbeat 파일을 이용해 확인한다.
+AI Worker는 SQS Polling Process가 정상적으로 실행되고 있는지 Heartbeat를 통해 확인한다.
 
 ```text
-Worker Polling 정상
-       ↓
+Worker Polling
+     ↓
 Heartbeat 갱신
-       ↓
+     ↓
 HEALTHY
 ```
 
-Worker가 정상적으로 Polling Loop를 돌고 있다면 Heartbeat 파일을 주기적으로 갱신한다.
+실제 AI 작업 적체 여부는 Health Check와 별도로 다음 SQS 지표를 확인한다.
 
-일정 시간 동안 Heartbeat가 갱신되지 않으면 Worker가 멈춘 것으로 판단한다.
-
-```text
-Worker Polling 중단
-       ↓
-Heartbeat 갱신 중단
-       ↓
-UNHEALTHY
-       ↓
-ECS Task 교체
-```
-
-Heartbeat는 Worker Process가 살아 있는지를 확인하는 용도다.
-
-실제 AI 작업이 밀리고 있는지는 별도로 SQS 지표를 확인한다.
-
-- 대기 중인 Message 수
+- 대기 Message 수
 - 가장 오래 대기한 Message 시간
 
-AI 배포는 다음 상태를 모두 확인한 뒤 성공으로 판단한다.
-
-```text
-AI Task RUNNING
-       +
-FastAPI /health 정상
-       +
-AI Worker Heartbeat 정상
-       ↓
-배포 성공
-```
+> AI의 FastAPI / Worker 최종 실행 구조가 변경되면 이 부분도 함께 수정한다.
 
 ---
 
-# 9. Rollback
+# 12. Rollback
 
-배포 실패 시 이전에 정상적으로 실행했던 Task Definition과 Docker Image를 다시 사용한다.
-
-## 9-1. Task 실행 실패
-
-ECS Service에는 Deployment Circuit Breaker와 Rollback을 활성화한다.
+신규 Version 배포에 실패하면 이전에 정상적으로 사용했던 Task Definition과 Docker Image를 다시 사용한다.
 
 ```text
-Deployment Circuit Breaker
-Enable: true
-Rollback: true
-```
-
-신규 Task가 정상적으로 실행되지 않거나 Health Check를 통과하지 못하면 해당 Deployment를 실패로 판단하고 이전 정상 Deployment로 복구한다.
-
----
-
-## 9-2. Smoke Check 실패
-
-Container가 `HEALTHY` 상태라고 하더라도 외부에서 실제 요청을 보냈을 때 문제가 발생할 수 있다.
-
-```text
-Container HEALTHY
-       ↓
-HTTP 요청 실패
-```
-
-이 경우에는 배포 전에 저장해 둔 이전 Task Definition Revision으로 되돌린다.
-
-```text
-New Version Deploy
-       ↓
-Smoke Check Failure
-       ↓
+New Version
+     ↓
+Deployment Failure
+     ↓
 Previous Task Definition
-       ↓
+     ↓
+Previous Docker Image
+     ↓
 ECS Service Update
-       ↓
-Previous Version 실행
 ```
 
----
+Rollback 과정에서는 Docker Image를 다시 Build하지 않는다.
 
-## 9-3. Rollback Image
+Docker Hub에 이미 저장되어 있는 이전 정상 Image를 사용한다.
 
-Rollback할 때 Docker Image를 다시 Build하지 않는다.
-
-이미 정상적으로 운영했던 Image를 그대로 사용한다.
-
-예를 들어 현재 배포가 다음과 같다고 가정한다.
+예를 들어:
 
 ```text
-audigo-backend:sha-bbbb222
+현재 배포 시도
+v1.0.1
+sha-bbbb222
+
+        ↓ 실패
+
+이전 정상 Version
+v1.0.0
+sha-aaaa111
 ```
 
-신규 Version에 문제가 생기면 이전 정상 Version으로 되돌린다.
-
-```text
-audigo-backend:sha-aaaa111
-```
-
-따라서 Docker Hub에서 최소한 다음 두 Version은 삭제하지 않는다.
-
-- 현재 운영 중인 Image
-- 이전에 정상적으로 운영했던 Image
+ECS에서는 이전 Task Definition이 참조하던 SHA Image로 복구한다.
 
 ---
 
-# 10. 배포 실패 확인 및 알림
+# 13. CD 실패 처리
 
-## 10-1. GitHub Actions
+다음 단계에서 실패하면 CD Workflow를 실패 처리한다.
 
-배포 과정에서 다음 단계가 실패하면 GitHub Actions Workflow도 실패 처리한다.
-
-- AWS 인증
-- Task Definition 등록
-- ECS Service Update
-- 신규 Task 실행
-- Service Stable 확인
-- Health Check
-- Smoke Check
-- Rollback
-
-배포에 실패하면 GitHub Actions Log를 통해 어느 단계에서 문제가 발생했는지 확인한다.
-
----
-
-## 10-2. AWS Monitoring
-
-배포 이후 발생하는 운영 장애는 기존에 구성한 CloudWatch, EventBridge, SNS를 사용한다.
-
-다음과 같은 상황이 발생하면 Cloud 담당자에게 Email로 알림을 보낸다.
-
-- ECS Task 비정상 종료
-- Backend 5xx 증가
-- AI Job 실패 증가
-- SQS Message 적체
-- EC2 장애
-- Container Health Check 실패에 따른 Task 교체
-
-GitHub Actions는 **배포 과정의 실패**를 확인하고, AWS Monitoring은 **배포 이후 운영 중 발생하는 장애**를 확인하는 용도로 나눈다.
-
----
-
-# 11. Secret 관리
-
-CI/CD에서 사용하는 인증 정보와 Application에서 사용하는 Secret을 분리해서 관리한다.
-
-| 종류 | 저장 위치 |
+| 실패 단계 | 처리 |
 | --- | --- |
-| Application Secret | AWS Secrets Manager |
-| AWS 배포 인증 | GitHub OIDC + IAM Role |
-| Docker Hub Push Token | GitHub Actions Secret |
+| Source Checkout 실패 | 배포 중단 |
+| Docker Build 실패 | Docker Hub Push 및 ECS 배포 중단 |
+| Docker Hub Login 실패 | 배포 중단 |
+| Docker Hub Push 실패 | ECS 배포 중단 |
+| AWS 인증 실패 | ECS 배포 중단 |
+| Task Definition 등록 실패 | 기존 Service 유지 |
+| ECS Service Update 실패 | 배포 실패 |
+| 신규 Task 실행 실패 | Rollback |
+| Health Check 실패 | Rollback |
+| Smoke Check 실패 | Rollback |
 
-Application Secret에는 다음과 같은 값이 포함된다.
+실패한 단계는 GitHub Actions Log에서 확인한다.
 
-- DB Password
-- Redis Password
-- JWT Secret
-- OAuth Client Secret
-- LLM API Key
-
-이 값들은 Docker Image에 포함하지 않는다.
-
-다음과 같이 Dockerfile에 Secret을 직접 넣거나 `.env` 파일을 Image에 복사하지 않는다.
-
-```text
-ENV DB_PASSWORD=...
-COPY .env ...
-```
-
-Application에서 사용하는 Secret은 ECS Task가 실행될 때 AWS Secrets Manager에서 가져와 Container에 전달한다.
+배포 이후 발생하는 운영 장애는 기존 CloudWatch, EventBridge, SNS Monitoring을 사용한다.
 
 ---
 
-# 12. 전체 CI/CD 흐름
+# 14. Frontend 배포
 
-전체 CI/CD 흐름은 다음과 같다.
+Frontend는 Backend와 AI의 GitHub Actions CD에 포함하지 않는다.
+
+기존 Vercel Git Integration을 사용한다.
+
+```text
+develop
+   ↓
+Vercel Preview
+
+main
+   ↓
+Vercel Production
+```
+
+Backend와 AI는 GitHub Actions를 통해 Docker Image를 Build하고 ECS에 배포하며, Frontend는 Vercel의 배포 흐름을 유지한다.
+
+---
+
+# 15. 전체 CI/CD 흐름
 
 ```mermaid
-flowchart LR
+flowchart TD
 
-DEV[Developer]
-PR[Pull Request]
-CI[GitHub Actions CI]
-BUILD[Application Build]
-IMG[ARM64 Docker Build]
-HUB[Docker Hub]
-APPROVAL[Production Deploy 실행]
-CD[GitHub Actions CD]
-OIDC[GitHub OIDC]
-ECS[ECS on EC2]
-CHECK[Health / Smoke Check]
-ROLLBACK[Previous Task Definition]
+A[feat Branch]
+B[PR → develop]
+C[CI Docker Build 검증]
+D[develop]
+E[PR → main]
+F[main]
+G[Cloud 담당자 CD 수동 실행]
+H[배포 Commit Checkout]
+I[ARM64 Docker Build]
+J[SHA + Semantic Version]
+K[Docker Hub Push]
+L[ECS Deploy]
+M[Health / Smoke Check]
+N[Deployment Success]
+O[Rollback]
 
-DEV --> PR
-PR --> CI
-CI --> BUILD
-BUILD --> IMG
+A --> B
+B --> C
+C -->|Success| D
 
-IMG -->|PR 성공| PR
-IMG -->|Main Merge| HUB
+D --> E
+E --> F
 
-HUB --> APPROVAL
-APPROVAL --> CD
-CD --> OIDC
-OIDC --> ECS
-ECS --> CHECK
+F --> G
+G --> H
+H --> I
+I --> J
+J --> K
+K --> L
+L --> M
 
-CHECK -->|Success| ECS
-CHECK -->|Failure| ROLLBACK
-ROLLBACK --> ECS
+M -->|Success| N
+M -->|Failure| O
+O --> L
 ```
 
 ---
 
-# 13. 현재 CI/CD 구조의 한계
+# 16. 현재 CD 구조의 한계
 
-현재 구조는 V1에서 빠르게 배포 환경을 만들고 운영 부담을 줄이는 것을 우선해서 설계했다.
+현재 구조는 CI와 CD에서 Docker Build를 각각 수행한다.
 
-그만큼 다음과 같은 한계가 있다.
+CI에서는 `develop`에 Merge하기 전에 Build 가능한지 검증하고, CD에서는 실제 배포할 `main` Commit을 기준으로 운영 Image를 다시 Build한다.
 
-| 한계 | 현재 영향 |
-| --- | --- |
-| 자동화 Test 미사용 | Build에는 성공하지만 기능 오류를 CI에서 발견하지 못할 수 있음 |
-| 단일 Backend Task | 배포 중 짧은 Downtime 발생 |
-| 단일 AI Task | FastAPI나 Worker 중 하나에 문제가 생겨도 Task 전체가 재시작됨 |
-| 단일 EC2 | EC2 자체 장애가 발생하면 Application Rollback만으로 복구할 수 없음 |
-| ALB 미사용 | Traffic Switching을 이용한 Blue-Green 배포가 어려움 |
-| 신규/기존 Task 동시 실행 어려움 | 무중단 Rolling 배포가 어려움 |
-| Worker Heartbeat | Process 생존은 확인하지만 실제 AI Job 성공까지 보장하지 않음 |
-| Docker Hub Public | Application Image가 공개됨 |
-| 수동 Production 배포 | 배포할 때 Cloud 담당자가 직접 실행해야 함 |
-| DB Migration | Application Rollback과 DB Schema Rollback을 함께 처리하기 어려울 수 있음 |
-| Smoke Check 범위 제한 | 전체 기능의 정상 여부까지 확인하지 못함 |
+따라서 Docker Build 시간이 중복될 수 있다.
+
+또한 같은 Commit을 사용하더라도 CI와 CD 사이에 Base Image나 외부 Dependency가 변경되면 Build 결과가 달라질 가능성이 있다.
+
+V1에서는 Dockerfile과 Dependency Version을 가능한 한 명확하게 관리하고, CD에서는 반드시 배포 대상으로 지정한 Commit SHA를 Checkout해서 Build한다.
+
+현재는 **CI는 Docker Build 검증, CD는 운영 Image 생성·Version 관리·Docker Hub Push·ECS 배포​**로 역할을 나누어 관리한다.
