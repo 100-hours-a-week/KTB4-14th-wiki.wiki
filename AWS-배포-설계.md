@@ -1000,8 +1000,6 @@ SNS Email은 초기 사용량에서는 비용 부담이 낮고, 별도 협업 �
 | DB와 Redis의 단일 Host | DB Host 장애가 데이터·Cache 모두에 영향을 준다. |
 | AI Worker 동시성 1 | 평균 처리 시간이 길거나 생성 요청이 몰리면 Queue 대기가 늘어난다. |
 | SQS Standard at-least-once | Task 종료·Ack 실패 시 LLM 호출이 중복될 수 있다. |
-| DLQ 미사용 | 반복 실패 또는 잘못된 Message가 Main Queue에서 반복되며 Message Retention 이후 유실될 수 있다. |
-| DB와 SQS 비원자성 | DB에만 남고 Queue로 전송되지 않은 Job이 생길 수 있다. |
 | Public Subnet | SG 설정 실수나 Host 취약점이 외부 노출로 이어질 수 있다. |
 | 7일 로그 보관 | 장기 장애 분석과 감사 추적이 어렵다. |
 | Email 중심 알림 | 담당자가 즉시 확인하지 못하면 복구가 지연될 수 있다. |
