@@ -4,6 +4,8 @@
 
 - <kbd>[서비스 바로가기](https://github.com/100-hours-a-week/KTB4-14th-wiki/wiki)</kbd>
 - <kbd>[AI Repository](https://github.com/100-hours-a-week/KTB4-14th-wiki)</kbd>
+- <kbd>[AI 실험 보고서](https://github.com/100-hours-a-week/KTB4-14th-wiki/wiki/AI-%E1%84%89%E1%85%B5%E1%86%AF%E1%84%92%E1%85%A5%E1%86%B7-%E1%84%87%E1%85%A9%E1%84%80%E1%85%A9%E1%84%89%E1%85%A5)</kbd>
+
 
 ---
 
