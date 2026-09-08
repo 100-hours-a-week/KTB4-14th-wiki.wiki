@@ -1,3 +1,4 @@
+```JSON
 {
   "id": "20260908-133805-demo-748756",
   "settings": {
@@ -1985,3 +1986,4 @@
   ],
   "estimated_max_usd": null
 }
+```
