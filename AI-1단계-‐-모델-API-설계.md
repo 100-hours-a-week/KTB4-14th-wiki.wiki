@@ -89,9 +89,9 @@ Idempotency-Key: String(8~128)
 | 구분 | 필드 |
 |---|---|
 | Header 필수 | `Idempotency-Key` |
-| Body 필수 | `trip` |
-| Body 필수 | `preferences` |
-| Body 선택 | `constraints` |
+|  필수 | `trip` |
+|  필수 | `preferences` |
+|  선택 | `constraints` |
 
 백엔드가 저장한 `travel_plan_id`와 FastAPI가 반환하는 `job_id`를 연결하여 관리한다.
 
@@ -164,7 +164,7 @@ GET /api/ai/v1/jobs/{job_id}
 
 V1 여행 일정, V2 동행자 매칭, V3 여행 영상과 같이 비동기로 생성되는 작업에서 공통으로 사용한다.
 
-Request Body는 사용하지 않는다.
+Request 는 사용하지 않는다.
 
 ### 필수값
 
@@ -266,9 +266,9 @@ POST /api/ai/v1/music-recommendations
 
 | 구분 | 필드 |
 |---|---|
-| Body 필수 | `trip_context` |
-| Body 필수 | `music_preferences.genres` |
-| Body 선택 | `excluded_track_ids` |
+|  필수 | `trip_context` |
+|  필수 | `music_preferences.genres` |
+|  선택 | `excluded_track_ids` |
 
 
 ### Response `200`
@@ -369,16 +369,16 @@ POST /api/ai/v1/traveler-match-jobs
 
 | 구분 | 필드 |
 |---|---|
-| Body 필수 | `matching_request_id` |
-| Body 필수 | `travel_plan_id` |
-| Body 필수 | `requester_id` |
-| Body 필수 | `preferred_companion_gender` |
-| Body 필수 | `pace` |
-| Body 필수 | `themes` |
-| Body 필수 | `candidates` |
-| Body 선택 | `budget_min` |
-| Body 선택 | `budget_max` |
-| Body 선택 | `limit` |
+|  필수 | `matching_request_id` |
+|  필수 | `travel_plan_id` |
+|  필수 | `requester_id` |
+|  필수 | `preferred_companion_gender` |
+|  필수 | `pace` |
+|  필수 | `themes` |
+|  필수 | `candidates` |
+|  선택 | `budget_min` |
+|  선택 | `budget_max` |
+|  선택 | `limit` |
 
 ### Response `202`
 
@@ -470,8 +470,8 @@ POST /api/ai/v1/checklists
 
 | 구분 | 필드 |
 |---|---|
-| Body 필수 | `travel_plan_id` |
-| Body 필수 | `trip_context` |
+|  필수 | `travel_plan_id` |
+|  필수 | `trip_context` |
 
 ### Response `200`
 
@@ -558,12 +558,12 @@ POST /api/ai/v1/video-jobs
 
 | 구분 | 필드 |
 |---|---|
-| Body 필수 | `travel_plan_id` |
-| Body 필수 | `title` |
-| Body 필수 | `media_urls` |
-| Body 필수 | `style` |
-| Body 선택 | `music_track_id` |
-| Body 선택 | `duration_seconds` |
+|  필수 | `travel_plan_id` |
+|  필수 | `title` |
+|  필수 | `media_urls` |
+|  필수 | `style` |
+|  선택 | `music_track_id` |
+|  선택 | `duration_seconds` |
 
 ### Response `202`
 
