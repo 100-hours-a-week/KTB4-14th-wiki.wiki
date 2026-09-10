@@ -17,7 +17,7 @@
 
 ## 내부 코드 구조
 
-현재 V1 참조 구현은 `main.py`, `models.py`, `recommender.py`로 구성되어 있다. V2·V3를 구현할 때는 한 파일에 기능을 계속 추가하지 않고 다음 구조로 분리한다.
+현재 V1은 `main.py`, `models.py`, `recommender.py`로 구성되어 있다. V2·V3를 구현할 때는 한 파일에 기능을 계속 추가하지 않고 다음 구조로 분리한다.
 
 ```text
 app/
