@@ -86,12 +86,12 @@ Idempotency-Key: String(8~128)
 
 ### 필수·선택값
 
-| 구분 | 필드 |
-|---|---|
-| Header 필수 | `Idempotency-Key` |
-|  필수 | `trip` |
-|  필수 | `preferences` |
-|  선택 | `constraints` |
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| Header 필수 | `Idempotency-Key` | String | 멱등성 키 |
+| 필수 | `trip` | Object | 여행 정보 |
+| 필수 | `preferences` | Object | 여행 선호 정보 |
+| 선택 | `constraints` | Object | 여행 제약 조건 |
 
 백엔드가 저장한 `travel_plan_id`와 FastAPI가 반환하는 `job_id`를 연결하여 관리한다.
 
@@ -105,6 +105,15 @@ Idempotency-Key: String(8~128)
   "status_url": "/api/ai/v1/jobs/job_route_ab12cd34"
 }
 ```
+
+#### 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `job_id` | String | 작업 ID |
+| 필수 | `job_type` | String | 작업 유형 |
+| 필수 | `status` | String | 작업 상태 |
+| 필수 | `status_url` | String | 작업 상태 조회 URL |
 
 FastAPI는 일정 생성 요청을 접수한 뒤 최종 일정 대신 `job_id`를 먼저 반환한다.
 
@@ -123,6 +132,18 @@ FastAPI는 일정 생성 요청을 접수한 뒤 최종 일정 대신 `job_id`�
   "request_id": "req_20260902_001"
 }
 ```
+#### 오류 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `error` | Object | 오류 정보 |
+| 필수 | `error.code` | String | 오류 코드 |
+| 필수 | `error.message` | String | 오류 메시지 |
+| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
+| 필수 | `error.details` | Array | 오류 상세 정보 |
+| 필수 | `request_id` | String | 요청 ID |
+
+`error.retryable`이 `false`인 경우 동일한 요청을 그대로 재시도하지 않는다. 입력값을 수정한 뒤 다시 요청한다.
 
 ### Response `409`
 
@@ -137,6 +158,16 @@ FastAPI는 일정 생성 요청을 접수한 뒤 최종 일정 대신 `job_id`�
   "request_id": "req_20260902_001"
 }
 ```
+#### 오류 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `error` | Object | 오류 정보 |
+| 필수 | `error.code` | String | 오류 코드 |
+| 필수 | `error.message` | String | 오류 메시지 |
+| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
+| 필수 | `error.details` | Array | 오류 상세 정보 |
+| 필수 | `request_id` | String | 요청 ID |
 
 ### Response `422`
 
@@ -151,6 +182,16 @@ FastAPI는 일정 생성 요청을 접수한 뒤 최종 일정 대신 `job_id`�
   "request_id": "req_20260902_001"
 }
 ```
+#### 오류 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `error` | Object | 오류 정보 |
+| 필수 | `error.code` | String | 오류 코드 |
+| 필수 | `error.message` | String | 오류 메시지 |
+| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
+| 필수 | `error.details` | Array | 오류 상세 정보 |
+| 필수 | `request_id` | String | 요청 ID |
 
 ---
 
@@ -168,9 +209,9 @@ Request 는 사용하지 않는다.
 
 ### 필수값
 
-| 구분 | 필드 |
-|---|---|
-| Path 필수 | `job_id` |
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| Path 필수 | `job_id` | String | 작업 ID |
 
 `job_id`는 `ai_generation_jobs.external_job_id`에 저장한다.
 
@@ -212,6 +253,21 @@ Request 는 사용하지 않는다.
   "completed_at": "2026-09-02T05:00:01Z"
 }
 ```
+
+#### 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `job_id` | String | 작업 ID |
+| 필수 | `job_type` | String | 작업 유형 |
+| 필수 | `status` | String | 작업 상태 |
+| 필수 | `progress` | Integer | 작업 진행률 |
+| 필수 | `result` | Object | 작업 결과 |
+| 필수 | `error` | Object / null | 오류 정보 |
+| 필수 | `model_version` | String | 모델 버전 |
+| 필수 | `pipeline_version` | String | 파이프라인 버전 |
+| 필수 | `completed_at` | DateTime | 작업 완료 시각 |
+
 ### Response `404`
 
 ```json
@@ -225,6 +281,16 @@ Request 는 사용하지 않는다.
   "request_id": "req_20260902_001"
 }
 ```
+#### 오류 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `error` | Object | 오류 정보 |
+| 필수 | `error.code` | String | 오류 코드 |
+| 필수 | `error.message` | String | 오류 메시지 |
+| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
+| 필수 | `error.details` | Array | 오류 상세 정보 |
+| 필수 | `request_id` | String | 요청 ID |
 
 ---
 
@@ -264,11 +330,11 @@ POST /api/ai/v1/music-recommendations
 
 ### 필수·선택값
 
-| 구분 | 필드 |
-|---|---|
-|  필수 | `trip_context` |
-|  필수 | `music_preferences.genres` |
-|  선택 | `excluded_track_ids` |
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `trip_context` | Object | 여행 정보 |
+| 필수 | `music_preferences.genres` | Array[String] | 선호 장르 |
+| 선택 | `excluded_track_ids` | Array[String] | 제외 음악 ID |
 
 
 ### Response `200`
@@ -287,6 +353,19 @@ POST /api/ai/v1/music-recommendations
 }
 ```
 
+#### 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `track` | Object | 추천 음악 정보 |
+| 필수 | `track.provider` | String | 음악 제공자 |
+| 필수 | `track.provider_track_id` | String | 음악 ID |
+| 필수 | `track.title` | String | 곡명 |
+| 필수 | `track.artist` | String | 아티스트 |
+| 선택 | `track.preview_url` | String / null | 미리듣기 URL |
+| 필수 | `reason` | String | 추천 이유 |
+| 필수 | `model_version` | String | 모델 버전 |
+
 ### Response `400`
 
 ```json
@@ -300,6 +379,18 @@ POST /api/ai/v1/music-recommendations
   "request_id": "req_20260902_001"
 }
 ```
+#### 오류 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `error` | Object | 오류 정보 |
+| 필수 | `error.code` | String | 오류 코드 |
+| 필수 | `error.message` | String | 오류 메시지 |
+| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
+| 필수 | `error.details` | Array | 오류 상세 정보 |
+| 필수 | `request_id` | String | 요청 ID |
+
+`error.retryable`이 `false`인 경우 동일한 요청을 그대로 재시도하지 않는다. 입력값을 수정한 뒤 다시 요청한다.
 
 ### Response `422`
 
@@ -314,6 +405,16 @@ POST /api/ai/v1/music-recommendations
   "request_id": "req_20260902_001"
 }
 ```
+#### 오류 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `error` | Object | 오류 정보 |
+| 필수 | `error.code` | String | 오류 코드 |
+| 필수 | `error.message` | String | 오류 메시지 |
+| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
+| 필수 | `error.details` | Array | 오류 상세 정보 |
+| 필수 | `request_id` | String | 요청 ID |
 
 ---
 
@@ -367,18 +468,18 @@ POST /api/ai/v1/traveler-match-jobs
 
 ### 필수·선택값
 
-| 구분 | 필드 |
-|---|---|
-|  필수 | `matching_request_id` |
-|  필수 | `travel_plan_id` |
-|  필수 | `requester_id` |
-|  필수 | `preferred_companion_gender` |
-|  필수 | `pace` |
-|  필수 | `themes` |
-|  필수 | `candidates` |
-|  선택 | `budget_min` |
-|  선택 | `budget_max` |
-|  선택 | `limit` |
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `matching_request_id` | Integer | 매칭 요청 ID |
+| 필수 | `travel_plan_id` | Integer | 여행 계획 ID |
+| 필수 | `requester_id` | Integer | 요청자 ID |
+| 필수 | `preferred_companion_gender` | String | 선호 동행자 성별 |
+| 필수 | `pace` | String | 여행 속도 |
+| 필수 | `themes` | Array[String] | 여행 테마 |
+| 필수 | `candidates` | Array[Object] | 동행 후보 목록 |
+| 선택 | `budget_min` | Integer | 최소 예산 |
+| 선택 | `budget_max` | Integer | 최대 예산 |
+| 선택 | `limit` | Integer | 추천 최대 인원 |
 
 ### Response `202`
 
@@ -390,6 +491,15 @@ POST /api/ai/v1/traveler-match-jobs
   "status_url": "/api/ai/v1/jobs/job_match_ab12cd34"
 }
 ```
+
+#### 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `job_id` | String | 작업 ID |
+| 필수 | `job_type` | String | 작업 유형 |
+| 필수 | `status` | String | 작업 상태 |
+| 필수 | `status_url` | String | 작업 상태 조회 URL |
 
 작업 결과는 공통 API인 다음 Endpoint를 이용해 조회한다.
 
@@ -410,6 +520,18 @@ GET /api/ai/v1/jobs/{job_id}
   "request_id": "req_20260902_001"
 }
 ```
+#### 오류 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `error` | Object | 오류 정보 |
+| 필수 | `error.code` | String | 오류 코드 |
+| 필수 | `error.message` | String | 오류 메시지 |
+| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
+| 필수 | `error.details` | Array | 오류 상세 정보 |
+| 필수 | `request_id` | String | 요청 ID |
+
+`error.retryable`이 `false`인 경우 동일한 요청을 그대로 재시도하지 않는다. 입력값을 수정한 뒤 다시 요청한다.
 
 ### Response `422`
 
@@ -424,6 +546,16 @@ GET /api/ai/v1/jobs/{job_id}
   "request_id": "req_20260902_001"
 }
 ```
+#### 오류 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `error` | Object | 오류 정보 |
+| 필수 | `error.code` | String | 오류 코드 |
+| 필수 | `error.message` | String | 오류 메시지 |
+| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
+| 필수 | `error.details` | Array | 오류 상세 정보 |
+| 필수 | `request_id` | String | 요청 ID |
 
 ---
 
@@ -468,10 +600,10 @@ POST /api/ai/v1/checklists
 
 ### 필수값
 
-| 구분 | 필드 |
-|---|---|
-|  필수 | `travel_plan_id` |
-|  필수 | `trip_context` |
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `travel_plan_id` | Integer | 여행 계획 ID |
+| 필수 | `trip_context` | Object | 여행 정보 |
 
 ### Response `200`
 
@@ -490,6 +622,19 @@ POST /api/ai/v1/checklists
   "model_version": "TBD"
 }
 ```
+
+#### 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `travel_plan_id` | Integer | 여행 계획 ID |
+| 필수 | `title` | String | 체크리스트 제목 |
+| 필수 | `items` | Array[Object] | 체크리스트 항목 |
+| 필수 | `items[].content` | String | 항목 내용 |
+| 필수 | `items[].is_completed` | Boolean | 완료 여부 |
+| 필수 | `items[].is_checked` | Boolean | 확인 여부 |
+| 필수 | `items[].sort_order` | Integer | 정렬 순서 |
+| 필수 | `model_version` | String | 모델 버전 |
 
 백엔드는 생성 결과를 다음 DB 필드에 맞춰 저장한다.
 
@@ -512,6 +657,18 @@ POST /api/ai/v1/checklists
   "request_id": "req_20260902_001"
 }
 ```
+#### 오류 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `error` | Object | 오류 정보 |
+| 필수 | `error.code` | String | 오류 코드 |
+| 필수 | `error.message` | String | 오류 메시지 |
+| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
+| 필수 | `error.details` | Array | 오류 상세 정보 |
+| 필수 | `request_id` | String | 요청 ID |
+
+`error.retryable`이 `false`인 경우 동일한 요청을 그대로 재시도하지 않는다. 입력값을 수정한 뒤 다시 요청한다.
 
 ### Response `422`
 
@@ -526,6 +683,16 @@ POST /api/ai/v1/checklists
   "request_id": "req_20260902_001"
 }
 ```
+#### 오류 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `error` | Object | 오류 정보 |
+| 필수 | `error.code` | String | 오류 코드 |
+| 필수 | `error.message` | String | 오류 메시지 |
+| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
+| 필수 | `error.details` | Array | 오류 상세 정보 |
+| 필수 | `request_id` | String | 요청 ID |
 
 ---
 
@@ -556,14 +723,14 @@ POST /api/ai/v1/video-jobs
 
 ### 필수·선택값
 
-| 구분 | 필드 |
-|---|---|
-|  필수 | `travel_plan_id` |
-|  필수 | `title` |
-|  필수 | `media_urls` |
-|  필수 | `style` |
-|  선택 | `music_track_id` |
-|  선택 | `duration_seconds` |
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `travel_plan_id` | Integer | 여행 계획 ID |
+| 필수 | `title` | String | 영상 제목 |
+| 필수 | `media_urls` | Array[String] | 미디어 URL 목록 |
+| 필수 | `style` | String | 영상 스타일 |
+| 선택 | `music_track_id` | String | 음악 ID |
+| 선택 | `duration_seconds` | Integer | 영상 길이(초) |
 
 ### Response `202`
 
@@ -575,6 +742,15 @@ POST /api/ai/v1/video-jobs
   "status_url": "/api/ai/v1/jobs/job_video_ab12cd34"
 }
 ```
+
+#### 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `job_id` | String | 작업 ID |
+| 필수 | `job_type` | String | 작업 유형 |
+| 필수 | `status` | String | 작업 상태 |
+| 필수 | `status_url` | String | 작업 상태 조회 URL |
 
 영상 생성 상태와 결과는 공통 작업 조회 API를 통해 확인한다.
 
@@ -601,6 +777,18 @@ GET /api/ai/v1/jobs/{job_id}
   "request_id": "req_20260902_001"
 }
 ```
+#### 오류 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `error` | Object | 오류 정보 |
+| 필수 | `error.code` | String | 오류 코드 |
+| 필수 | `error.message` | String | 오류 메시지 |
+| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
+| 필수 | `error.details` | Array | 오류 상세 정보 |
+| 필수 | `request_id` | String | 요청 ID |
+
+`error.retryable`이 `false`인 경우 동일한 요청을 그대로 재시도하지 않는다. 입력값을 수정한 뒤 다시 요청한다.
 
 ### Response `422`
 
@@ -615,6 +803,16 @@ GET /api/ai/v1/jobs/{job_id}
   "request_id": "req_20260902_001"
 }
 ```
+#### 오류 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `error` | Object | 오류 정보 |
+| 필수 | `error.code` | String | 오류 코드 |
+| 필수 | `error.message` | String | 오류 메시지 |
+| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
+| 필수 | `error.details` | Array | 오류 상세 정보 |
+| 필수 | `request_id` | String | 요청 ID |
 
 ---
 
@@ -647,6 +845,23 @@ FastAPI에는 추천 가능한 후보만 전달하여 AI가 서비스 권한이�
 ---
 
 ## 오류 처리
+
+### 공통 오류 응답 스키마
+
+| 구분 | 필드 | 타입 | 한국어 이름 |
+|---|---|---|---|
+| 필수 | `error` | Object | 오류 정보 |
+| 필수 | `error.code` | String | 오류 코드 |
+| 필수 | `error.message` | String | 오류 메시지 |
+| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
+| 필수 | `error.details` | Array | 오류 상세 정보 |
+| 필수 | `request_id` | String | 요청 ID |
+
+모든 비정상 응답은 위 공통 오류 응답 스키마를 사용한다. 오류 상황에 따라 HTTP 상태 코드와 `error.code`, `error.message` 값이 달라진다.
+
+`error.code`는 오류 유형을 구분하는 코드이고, `error.message`는 오류 내용을 설명한다. `error.retryable`은 동일한 요청을 그대로 다시 시도할 수 있는지를 나타낸다. `false`이면 동일 요청을 자동으로 재시도하지 않고 입력값이나 요청 조건을 수정한 뒤 다시 요청한다. `error.details`에는 추가 오류 정보가 들어가며, `request_id`는 해당 요청을 추적할 때 사용한다.
+
+특히 `400 INVALID_REQUEST`에서 `error.retryable`이 `false`이면 현재 요청값 자체에 문제가 있다는 의미이므로 같은 요청을 그대로 재전송하지 않는다. 잘못된 입력값을 수정한 후 다시 요청한다.
 
 | 기능 | 상황 | 응답 |
 |---|---|---|
@@ -707,4 +922,3 @@ Gemini Flash 계열 등은 후보일 뿐 아직 최종 선택하지 않았다.
 어디고에서 요구하는 입력 조건과 JSON 응답 구조를 안정적으로 지키면서 응답시간과 비용을 만족하는지를 함께 비교하여 결정한다.
 
 <kbd> 상위 항목 [[🤖 AI 위키|🤖 AI Wiki]]</kbd>
-
