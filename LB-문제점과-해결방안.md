@@ -10,7 +10,7 @@ V2는 인터넷 공개 Application Load Balancer(ALB) 하나를 두 AZ에 배치
 
 | 구분 | V1 | V2 최종 결정 |
 | --- | --- | --- |
-| 외부 진입점 | Backend EC2의 Nginx | Internet-facing ALB |
+| 외부 진입점 | Backend EC2의 Nginx | ALB |
 | TLS 종료 | Nginx | ALB의 ACM 인증서 |
 | 요청 분기 | 단일 Spring Boot Task | `/api/*`와 `/ws/*` Target Group 분리 |
 | 장애 Task 제외 | 수동 확인·복구 | ALB Health Check로 신규 요청 제외 |
