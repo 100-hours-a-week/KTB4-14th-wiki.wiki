@@ -1,6 +1,8 @@
 > 이 페이지에서는 [[CSP 결정하기|CSP-결정하기]]에서 결정된 CSP인 AWS에 대해서 어떤 전략을 통해 어떤 전략으로 인프라를 구성할 지 정의한다.
 
 # 0. 최종 설계 목표 및 구조
+## 아키택쳐 
+<img width="600" height="657" alt="v1 수정 아키택쳐" src="https://github.com/user-attachments/assets/d7f15fde-b3d9-4e0c-b109-1cfc5a4a050b" />
 
 ## 설계 범위와 전제
 
