@@ -5,14 +5,13 @@
 
 | 서비스 버전 | Method | Endpoint | 기능 | 방식 | 상태 |
 |---|---|---|---|---|---|
-| V1 | `POST` | `/api/ai/v1/itinerary-jobs` | 여행 일정 생성 접수 | 비동기 | 구현 |
-| 공통 | `GET` | `/api/ai/v1/jobs/{job_id}` | 작업 상태·결과 조회 | 동기 | 구현 |
-| V1 | `POST` | `/api/ai/v1/music-recommendations` | 여행 음악 한 곡 추천 | 동기 | 구현 |
+| V1 | `POST` | `/internal/ai/itineraries/generate` | 여행 일정 생성 | 동기 | 구현 |
+| V1 | `POST` | `/internal/ai/music/recommend` | 여행 음악 한 곡 추천 | 동기 | 구현 |
 | V2 | `POST` | `/api/ai/v1/traveler-match-jobs` | 동행자 후보 추천 접수 | 비동기 | 초안 |
 | V3 | `POST` | `/api/ai/v1/checklists` | 여행 체크리스트 생성 | 동기 | 초안 |
 | V3 | `POST` | `/api/ai/v1/video-jobs` | 여행 영상 생성 접수 | 비동기 | 초안 |
 
-세부 필드와 오류 코드는 팀 REST API 명세서의 `AUDIGO AI 인공지능` 탭을 기준으로 관리한다.
+V1 세부 필드와 오류 코드는 아래 내부 API 명세를 기준으로 관리한다.
 
 ---
 
@@ -28,269 +27,130 @@ V1은 여행 일정 생성과 여행 음악 추천 기능으로 구성한다.
 ### Endpoint
 
 ```http
-POST /api/ai/v1/itinerary-jobs
+POST /internal/ai/itineraries/generate
 ```
 
-여행 일정 생성은 장소 조회와 일정 구성에 시간이 걸릴 수 있기 때문에 비동기로 처리한다.
+프론트의 여행 생성 1~3단계 임시 데이터를 백엔드가 전달하면 AI가 추천 일정을 생성해 반환한다. 백엔드는 여행 계획과 조건을 저장하고, 성공 응답의 일정 결과를 저장한다.
 
-사용자의 중복 클릭이나 네트워크 재시도로 같은 일정 생성 작업이 여러 번 만들어지는 것을 막기 위해 `Idempotency-Key`를 사용한다.
-
-### Header
-
-```text
-Idempotency-Key: String(8~128)
-```
+모든 요청에는 `Authorization: Bearer <AI 서비스 토큰>` 헤더가 필요하다.
 
 ### Request
 
 ```json
 {
-  "trip": {
-    "title": "부산 바다 여행",
-    "destination": {
-      "provider_place_id": "city_busan",
-      "name": "부산"
-    },
-    "start_date": "2026-10-10",
-    "end_date": "2026-10-11",
-    "daily_start_time": "10:00:00",
-    "daily_end_time": "20:00:00",
-    "travelers": 2,
-    "companion_type": "FRIENDS"
+  "generation_job_id": 10,
+  "region": {
+    "region_id": 1,
+    "full_name": "제주특별자치도 서귀포시"
   },
-  "preferences": {
-    "themes": [
-      "자연",
-      "미식",
-      "SNS"
-    ],
-    "pace": "BALANCED",
-    "transport_modes": [
-      "PUBLIC_TRANSIT"
-    ],
-    "budget_min_krw": 300000,
-    "budget_max_krw": 800000,
-    "distance_preference": 0.35,
-    "cuisine_types": [
-      "한식"
-    ]
+  "duration": {
+    "arrival_datetime": "2026-08-27T13:00:00",
+    "departure_datetime": "2026-08-29T18:00:00"
   },
-  "constraints": {
-    "must_visit_place_ids": [
-      "place_haeundae"
-    ],
-    "excluded_place_ids": []
-  }
+  "headcount": 2,
+  "companion_type": "COUPLE",
+  "preference": {
+    "pace_type": "RELAXED",
+    "transport_type": "PUBLIC_TRANSPORT",
+    "budget_min": 300000,
+    "budget_max": 800000,
+    "budget_currency": "KRW",
+    "distance_preference": 70,
+    "themes": ["NATURE", "FOOD"],
+    "foods": ["KOREAN", "JAPANESE"],
+    "extra_request": "너무 빡빡하지 않게 추천해주세요."
+  },
+  "required_places": [
+    {
+      "provider": "KAKAO",
+      "provider_place_id": "26338954",
+      "place_name": "성산일출봉",
+      "address": "제주특별자치도 서귀포시 성산읍 성산리 1",
+      "road_address": "제주특별자치도 서귀포시 성산읍 일출로 284-12",
+      "latitude": 33.458056,
+      "longitude": 126.9425,
+      "category": "관광명소",
+      "order": 1
+    }
+  ]
 }
 ```
 
-### 필수·선택값
+### 요청 필드
 
 | 구분 | 필드 | 타입 | 한국어 이름 |
 |---|---|---|---|
-| Header 필수 | `Idempotency-Key` | String | 멱등성 키 |
-| 필수 | `trip` | Object | 여행 정보 |
-| 필수 | `preferences` | Object | 여행 선호 정보 |
-| 선택 | `constraints` | Object | 여행 제약 조건 |
+| 필수 | `generation_job_id` | Integer | 일정 생성 작업 ID |
+| 필수 | `region.region_id`, `region.full_name` | Integer, String | 지역 ID·전체 지역명 |
+| 필수 | `duration.arrival_datetime`, `duration.departure_datetime` | DateTime | 도착·출발 일시 |
+| 필수 | `headcount`, `companion_type` | Integer, String | 인원·동행 유형 |
+| 필수 | `preference.pace_type`, `transport_type` | String | 여행 속도·이동수단 |
+| 선택 | `preference.budget_min`, `budget_max` | Integer | 최소·최대 예산 |
+| 필수 | `preference.budget_currency` | String | 요청 화폐 단위 |
+| 선택 | `preference.distance_preference`, `themes`, `foods`, `extra_request` | Integer, Array, String | 거리·테마·음식·추가 요청 |
+| 선택 | `required_places` | Array | 반드시 방문할 장소 목록 |
 
-백엔드가 저장한 `travel_plan_id`와 FastAPI가 반환하는 `job_id`를 연결하여 관리한다.
-
-### Response `202`
-
-```json
-{
-  "job_id": "job_route_ab12cd34",
-  "job_type": "ITINERARY_GENERATION",
-  "status": "QUEUED",
-  "status_url": "/api/ai/v1/jobs/job_route_ab12cd34"
-}
-```
-
-#### 응답 스키마
-
-| 구분 | 필드 | 타입 | 한국어 이름 |
-|---|---|---|---|
-| 필수 | `job_id` | String | 작업 ID |
-| 필수 | `job_type` | String | 작업 유형 |
-| 필수 | `status` | String | 작업 상태 |
-| 필수 | `status_url` | String | 작업 상태 조회 URL |
-
-FastAPI는 일정 생성 요청을 접수한 뒤 최종 일정 대신 `job_id`를 먼저 반환한다.
-
-백엔드는 반환된 `status_url`을 이용하여 이후 작업 상태와 결과를 조회한다.
-
-### Response `400`
-
-```json
-{
-  "error": {
-    "code": "INVALID_REQUEST",
-    "message": "입력값을 확인해 주세요.",
-    "retryable": false,
-    "details": []
-  },
-  "request_id": "req_20260902_001"
-}
-```
-#### 오류 응답 스키마
-
-| 구분 | 필드 | 타입 | 한국어 이름 |
-|---|---|---|---|
-| 필수 | `error` | Object | 오류 정보 |
-| 필수 | `error.code` | String | 오류 코드 |
-| 필수 | `error.message` | String | 오류 메시지 |
-| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
-| 필수 | `error.details` | Array | 오류 상세 정보 |
-| 필수 | `request_id` | String | 요청 ID |
-
-`error.retryable`이 `false`인 경우 동일한 요청을 그대로 재시도하지 않는다. 입력값을 수정한 뒤 다시 요청한다.
-
-### Response `409`
-
-```json
-{
-  "error": {
-    "code": "IDEMPOTENCY_CONFLICT",
-    "message": "같은 키에 다른 요청을 사용할 수 없습니다.",
-    "retryable": false,
-    "details": []
-  },
-  "request_id": "req_20260902_001"
-}
-```
-#### 오류 응답 스키마
-
-| 구분 | 필드 | 타입 | 한국어 이름 |
-|---|---|---|---|
-| 필수 | `error` | Object | 오류 정보 |
-| 필수 | `error.code` | String | 오류 코드 |
-| 필수 | `error.message` | String | 오류 메시지 |
-| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
-| 필수 | `error.details` | Array | 오류 상세 정보 |
-| 필수 | `request_id` | String | 요청 ID |
-
-### Response `422`
-
-```json
-{
-  "error": {
-    "code": "DESTINATION_NOT_SUPPORTED",
-    "message": "현재 지원하지 않는 여행지입니다.",
-    "retryable": false,
-    "details": []
-  },
-  "request_id": "req_20260902_001"
-}
-```
-#### 오류 응답 스키마
-
-| 구분 | 필드 | 타입 | 한국어 이름 |
-|---|---|---|---|
-| 필수 | `error` | Object | 오류 정보 |
-| 필수 | `error.code` | String | 오류 코드 |
-| 필수 | `error.message` | String | 오류 메시지 |
-| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
-| 필수 | `error.details` | Array | 오류 상세 정보 |
-| 필수 | `request_id` | String | 요청 ID |
-
----
-
-## 공통 AI 작업 상태·결과 조회
-
-### Endpoint
-
-```http
-GET /api/ai/v1/jobs/{job_id}
-```
-
-V1 여행 일정, V2 동행자 매칭, V3 여행 영상과 같이 비동기로 생성되는 작업에서 공통으로 사용한다.
-
-Request 는 사용하지 않는다.
-
-### 필수값
-
-| 구분 | 필드 | 타입 | 한국어 이름 |
-|---|---|---|---|
-| Path 필수 | `job_id` | String | 작업 ID |
-
-`job_id`는 `ai_generation_jobs.external_job_id`에 저장한다.
-
-작업 상태, 오류 정보와 모델 버전도 같은 작업 행에서 관리한다.
+`budget_currency`는 요청 키이고, 성공 응답의 화폐 단위 키는 `budget_type`이다. 두 키를 같은 객체에 함께 보내지 않는다.
 
 ### Response `200`
 
 ```json
 {
-  "job_id": "job_route_ab12cd34",
-  "job_type": "ITINERARY_GENERATION",
-  "status": "SUCCEEDED",
-  "progress": 100,
-  "result": {
-    "days": [
-      {
-        "date": "2026-10-10",
-        "stops": [
-          {
-            "order": 1,
-            "provider": "PLACE_PROVIDER",
-            "provider_place_id": "place_haeundae",
-            "name": "해운대 해수욕장",
-            "latitude": 35.1587,
-            "longitude": 129.1604,
-            "arrival_at": "10:00:00",
-            "departure_at": "11:30:00",
-            "recommended_stay_minutes": 90,
-            "reason": "선호 키워드 반영"
-          }
-        ],
-        "route_segments": []
-      }
-    ]
+  "generation_job_id": 10,
+  "travel_plan_id": 1,
+  "region": {"region_id": 1, "full_name": "제주특별자치도 서귀포시"},
+  "duration": {
+    "arrival_datetime": "2026-08-27T13:00:00",
+    "departure_datetime": "2026-08-29T18:00:00"
   },
-  "error": null,
-  "model_version": "audigo-content-route-baseline-1.0.0",
-  "pipeline_version": "audigo-itinerary-pipeline-1.0.0",
-  "completed_at": "2026-09-02T05:00:01Z"
+  "headcount": 2,
+  "companion_type": "COUPLE",
+  "preference": {
+    "pace_type": "RELAXED",
+    "transport_type": "PUBLIC_TRANSPORT",
+    "budget_min": 300000,
+    "budget_max": 800000,
+    "budget_type": "KRW",
+    "distance_preference": 70,
+    "themes": ["NATURE", "FOOD"],
+    "foods": ["KOREAN", "JAPANESE"],
+    "extra_request": "너무 빡빡하지 않게 추천해주세요."
+  },
+  "required_places": [],
+  "title": "제주 여행",
+  "days": [
+    {
+      "day_number": 1,
+      "travel_date": "2026-08-27",
+      "items": []
+    }
+  ]
 }
 ```
 
-#### 응답 스키마
+생성에 성공하면 입력 여행 조건과 제목·일자별 일정(`days`)을 반환한다. `days[].items[]`에는 장소 정보, `sequence`, `item_type`, `start_time`, `end_time`, 이전 장소부터의 `route_from_previous` 이동 정보가 포함된다.
 
-| 구분 | 필드 | 타입 | 한국어 이름 |
-|---|---|---|---|
-| 필수 | `job_id` | String | 작업 ID |
-| 필수 | `job_type` | String | 작업 유형 |
-| 필수 | `status` | String | 작업 상태 |
-| 필수 | `progress` | Integer | 작업 진행률 |
-| 필수 | `result` | Object | 작업 결과 |
-| 필수 | `error` | Object / null | 오류 정보 |
-| 필수 | `model_version` | String | 모델 버전 |
-| 필수 | `pipeline_version` | String | 파이프라인 버전 |
-| 필수 | `completed_at` | DateTime | 작업 완료 시각 |
-
-### Response `404`
+### Response `400`
 
 ```json
 {
-  "error": {
-    "code": "JOB_NOT_FOUND",
-    "message": "작업을 찾을 수 없습니다.",
-    "retryable": false,
-    "details": []
-  },
-  "request_id": "req_20260902_001"
+  "message": "invalid_request",
+  "data": {
+    "error_message": "generation_job_id: 필수 값이 없습니다."
+  }
 }
 ```
-#### 오류 응답 스키마
 
-| 구분 | 필드 | 타입 | 한국어 이름 |
-|---|---|---|---|
-| 필수 | `error` | Object | 오류 정보 |
-| 필수 | `error.code` | String | 오류 코드 |
-| 필수 | `error.message` | String | 오류 메시지 |
-| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
-| 필수 | `error.details` | Array | 오류 상세 정보 |
-| 필수 | `request_id` | String | 요청 ID |
+### Response `401`, `422`, `500`, `503`
+
+| 상태 | message | data |
+|---|---|---|
+| 401 | `unauthorized` | `null` |
+| 422 | `ai_itinerary_generation_failed` | `generation_job_id`, `travel_plan_id`, `error_message` |
+| 500 | `internal_server_error` | `null` |
+| 503 | `ai_service_unavailable` | `error_message` |
+
+`422`는 요청 형식은 정상이나 조건에 맞는 여행 일정을 만들지 못한 경우다. `503`은 AI 또는 외부 연동 서비스가 일시적으로 사용 불가능한 경우다.
 
 ---
 
@@ -299,31 +159,26 @@ Request 는 사용하지 않는다.
 ### Endpoint
 
 ```http
-POST /api/ai/v1/music-recommendations
+POST /internal/ai/music/recommend
 ```
 
-음악 추천은 여행지·계절·분위기와 사용자가 선택한 장르를 받아 한 곡을 반환한다.
-
-일정 생성보다 처리시간이 짧기 때문에 Job을 별도로 만들지 않고 동기 방식으로 처리한다.
+백엔드가 생성 완료된 여행 계획의 지역·기간·테마를 전달하면 AI가 한 곡을 추천한다. AI는 `music_id`를 생성하지 않으며, 추천 결과는 `travel_plan_id`와 함께 반환한다.
 
 ### Request
 
 ```json
 {
-  "trip_context": {
-    "destination": "부산",
-    "season": "AUTUMN",
-    "mood_tags": [
-      "청량한",
-      "드라이브"
-    ]
+  "travel_plan_id": 1,
+  "region": {
+    "region_id": 1,
+    "full_name": "강원도"
   },
-  "music_preferences": {
-    "genres": [
-      "INDIE",
-      "POP"
-    ],
-    "excluded_track_ids": []
+  "duration": {
+    "arrival_datetime": "2026-08-27T13:00:00",
+    "departure_datetime": "2026-08-29T18:00:00"
+  },
+  "preference": {
+    "themes": ["NATURE", "FOOD"]
   }
 }
 ```
@@ -332,24 +187,23 @@ POST /api/ai/v1/music-recommendations
 
 | 구분 | 필드 | 타입 | 한국어 이름 |
 |---|---|---|---|
-| 필수 | `trip_context` | Object | 여행 정보 |
-| 필수 | `music_preferences.genres` | Array[String] | 선호 장르 |
-| 선택 | `excluded_track_ids` | Array[String] | 제외 음악 ID |
+| 필수 | `travel_plan_id` | Integer | 여행 계획 ID |
+| 필수 | `region.region_id`, `region.full_name` | Integer, String | 지역 ID·전체 지역명 |
+| 필수 | `duration.arrival_datetime`, `duration.departure_datetime` | DateTime | 도착·출발 일시 |
+| 필수 | `preference.themes` | Array[String] | 여행 테마 |
 
 
 ### Response `200`
 
 ```json
 {
-  "track": {
-    "provider": "AUDIGO_BASELINE_CATALOG",
-    "provider_track_id": "demo_track_001",
-    "title": "바다로 가는 길",
-    "artist": "Audigo Demo",
-    "preview_url": null
-  },
-  "reason": "여행 분위기와 장르를 반영했습니다.",
-  "model_version": "audigo-content-music-baseline-1.0.0"
+  "message": "ai_music_recommended",
+  "data": {
+    "title": "이 도시의 여름 MV",
+    "artist": "최영준 (Choi Young Jun)",
+    "youtube_url": "https://www.youtube.com/watch?v=3ztuZ61S8mc",
+    "travel_plan_id": 1
+  }
 }
 ```
 
@@ -357,64 +211,32 @@ POST /api/ai/v1/music-recommendations
 
 | 구분 | 필드 | 타입 | 한국어 이름 |
 |---|---|---|---|
-| 필수 | `track` | Object | 추천 음악 정보 |
-| 필수 | `track.provider` | String | 음악 제공자 |
-| 필수 | `track.provider_track_id` | String | 음악 ID |
-| 필수 | `track.title` | String | 곡명 |
-| 필수 | `track.artist` | String | 아티스트 |
-| 선택 | `track.preview_url` | String / null | 미리듣기 URL |
-| 필수 | `reason` | String | 추천 이유 |
-| 필수 | `model_version` | String | 모델 버전 |
+| 필수 | `message` | String | `ai_music_recommended` |
+| 필수 | `data.travel_plan_id` | Integer | 여행 계획 ID |
+| 필수 | `data.title`, `data.artist` | String | 곡명·아티스트 |
+| 필수 | `data.youtube_url` | String | 확인된 YouTube 영상 URL |
 
 ### Response `400`
 
 ```json
 {
-  "error": {
-    "code": "INVALID_REQUEST",
-    "message": "입력값을 확인해 주세요.",
-    "retryable": false,
-    "details": []
-  },
-  "request_id": "req_20260902_001"
+  "message": "invalid_request",
+  "data": {
+    "error_message": "travel_plan_id: 필수 값이 없습니다."
+  }
 }
 ```
-#### 오류 응답 스키마
 
-| 구분 | 필드 | 타입 | 한국어 이름 |
-|---|---|---|---|
-| 필수 | `error` | Object | 오류 정보 |
-| 필수 | `error.code` | String | 오류 코드 |
-| 필수 | `error.message` | String | 오류 메시지 |
-| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
-| 필수 | `error.details` | Array | 오류 상세 정보 |
-| 필수 | `request_id` | String | 요청 ID |
+### Response `401`, `422`, `500`, `503`
 
-`error.retryable`이 `false`인 경우 동일한 요청을 그대로 재시도하지 않는다. 입력값을 수정한 뒤 다시 요청한다.
+| 상태 | message | data |
+|---|---|---|
+| 401 | `unauthorized` | `null` |
+| 422 | `ai_music_recommendation_failed` | `travel_plan_id`, `error_message` |
+| 500 | `internal_server_error` | `null` |
+| 503 | `ai_service_unavailable` | `error_message` |
 
-### Response `422`
-
-```json
-{
-  "error": {
-    "code": "NO_MUSIC_CANDIDATES",
-    "message": "추천 가능한 음악이 없습니다.",
-    "retryable": false,
-    "details": []
-  },
-  "request_id": "req_20260902_001"
-}
-```
-#### 오류 응답 스키마
-
-| 구분 | 필드 | 타입 | 한국어 이름 |
-|---|---|---|---|
-| 필수 | `error` | Object | 오류 정보 |
-| 필수 | `error.code` | String | 오류 코드 |
-| 필수 | `error.message` | String | 오류 메시지 |
-| 필수 | `error.retryable` | Boolean | 재시도 가능 여부 |
-| 필수 | `error.details` | Array | 오류 상세 정보 |
-| 필수 | `request_id` | String | 요청 ID |
+`422`는 여행 정보는 정상이나 추천 결과를 생성하지 못한 경우이며, YouTube 영상을 확인하지 못한 경우도 포함한다.
 
 ---
 
@@ -487,8 +309,7 @@ POST /api/ai/v1/traveler-match-jobs
 {
   "job_id": "job_match_ab12cd34",
   "job_type": "TRAVELER_MATCHING",
-  "status": "QUEUED",
-  "status_url": "/api/ai/v1/jobs/job_match_ab12cd34"
+  "status": "QUEUED"
 }
 ```
 
@@ -499,13 +320,8 @@ POST /api/ai/v1/traveler-match-jobs
 | 필수 | `job_id` | String | 작업 ID |
 | 필수 | `job_type` | String | 작업 유형 |
 | 필수 | `status` | String | 작업 상태 |
-| 필수 | `status_url` | String | 작업 상태 조회 URL |
 
-작업 결과는 공통 API인 다음 Endpoint를 이용해 조회한다.
-
-```http
-GET /api/ai/v1/jobs/{job_id}
-```
+작업 결과 조회 방식은 V2 구현 전에 별도로 확정한다.
 
 ### Response `400`
 
@@ -738,8 +554,7 @@ POST /api/ai/v1/video-jobs
 {
   "job_id": "job_video_ab12cd34",
   "job_type": "TRAVEL_VIDEO_GENERATION",
-  "status": "QUEUED",
-  "status_url": "/api/ai/v1/jobs/job_video_ab12cd34"
+  "status": "QUEUED"
 }
 ```
 
@@ -750,13 +565,8 @@ POST /api/ai/v1/video-jobs
 | 필수 | `job_id` | String | 작업 ID |
 | 필수 | `job_type` | String | 작업 유형 |
 | 필수 | `status` | String | 작업 상태 |
-| 필수 | `status_url` | String | 작업 상태 조회 URL |
 
-영상 생성 상태와 결과는 공통 작업 조회 API를 통해 확인한다.
-
-```http
-GET /api/ai/v1/jobs/{job_id}
-```
+영상 생성 상태와 결과 조회 방식은 V3 구현 전에 별도로 확정한다.
 
 영상 생성이 완료되면 백엔드가 다음 데이터를 서비스 DB에 저장한다.
 
@@ -846,7 +656,7 @@ FastAPI에는 추천 가능한 후보만 전달하여 AI가 서비스 권한이�
 
 ## 오류 처리
 
-### 공통 오류 응답 스키마
+### V2·V3 초안 오류 응답 스키마
 
 | 구분 | 필드 | 타입 | 한국어 이름 |
 |---|---|---|---|
@@ -857,7 +667,7 @@ FastAPI에는 추천 가능한 후보만 전달하여 AI가 서비스 권한이�
 | 필수 | `error.details` | Array | 오류 상세 정보 |
 | 필수 | `request_id` | String | 요청 ID |
 
-모든 비정상 응답은 위 공통 오류 응답 스키마를 사용한다. 오류 상황에 따라 HTTP 상태 코드와 `error.code`, `error.message` 값이 달라진다.
+V2·V3 초안의 비정상 응답은 위 스키마를 사용한다. 오류 상황에 따라 HTTP 상태 코드와 `error.code`, `error.message` 값이 달라진다. V1 오류 응답은 각 V1 API 섹션의 `message`와 `data` 형식을 따른다.
 
 `error.code`는 오류 유형을 구분하는 코드이고, `error.message`는 오류 내용을 설명한다. `error.retryable`은 동일한 요청을 그대로 다시 시도할 수 있는지를 나타낸다. `false`이면 동일 요청을 자동으로 재시도하지 않고 입력값이나 요청 조건을 수정한 뒤 다시 요청한다. `error.details`에는 추가 오류 정보가 들어가며, `request_id`는 해당 요청을 추적할 때 사용한다.
 
@@ -865,11 +675,7 @@ FastAPI에는 추천 가능한 후보만 전달하여 AI가 서비스 권한이�
 
 | 기능 | 상황 | 응답 |
 |---|---|---|
-| 공통 | 잘못된 입력 | `400 INVALID_REQUEST` |
-| V1 일정 | 같은 멱등 키에 다른 요청 사용 | `409 IDEMPOTENCY_CONFLICT` |
-| V1 일정 | 지원하지 않는 여행지 | `422 DESTINATION_NOT_SUPPORTED` |
-| 공통 Job | 없는 작업 조회 | `404 JOB_NOT_FOUND` |
-| V1 음악 | 추천 가능한 음악 없음 | `422 NO_MUSIC_CANDIDATES` |
+| V2·V3 | 잘못된 입력 | `400 INVALID_REQUEST` |
 | V2 매칭 | 추천할 동행 후보 없음 | `422 NO_MATCH_CANDIDATES` |
 | V3 체크리스트 | 체크리스트 생성 실패 | `422 CHECKLIST_GENERATION_FAILED` |
 | V3 영상 | 사용할 수 없는 미디어 | `422 INVALID_MEDIA` |
@@ -882,19 +688,7 @@ FastAPI에는 추천 가능한 후보만 전달하여 AI가 서비스 권한이�
 
 현재 실제 구현된 범위는 V1이다.
 
-V1은 외부 모델 도입 전 백엔드와 FastAPI 사이의 연동 흐름을 확인하기 위한 고정 장소·음악 카탈로그 기반의 규칙·점수 방식이다.
-
-현재 확인한 항목은 다음과 같다.
-
-- 일정 생성 `202 → SUCCEEDED`
-- 부산 1박 2일 기준 2일·6개 장소와 좌표 반환
-- 동일한 `Idempotency-Key` 요청에 같은 `job_id` 반환
-- 날짜 오류 처리
-- 예산 오류 처리
-- 미지원 여행지 오류 처리
-- 존재하지 않는 작업 ID 오류 처리
-- 음악 추천 정상 응답
-- 자동 테스트 12건 통과
+V1 일정 생성은 `POST /internal/ai/itineraries/generate`, 음악 추천은 `POST /internal/ai/music/recommend`로 동기 호출한다. 일정 생성 요청은 `budget_currency`, 성공 응답은 `budget_type`을 사용한다. 음악 추천은 `travel_plan_id`와 지역·기간·테마를 입력받아 제목·아티스트·YouTube URL을 반환한다.
 
 V2 동행자 추천과 V3 체크리스트·여행 영상은 현재 API 계약 초안 단계이며 실제 AI 로직은 이후 구현한다.
 
