@@ -6,7 +6,7 @@
 
 | 서비스 단계 | 기능 | 선택 모델 | 제공 방식 | 선택 이유 |
 |---|---|---|---|---|
-| V1 | 여행 일정 구성·추천 이유 | `gemini-3.5-flash-lite` | Gemini API | 구조화 출력이 가능하고 별도 GPU 없이 빠르게 시작할 수 있음 |
+| V1 | 여행 일정 구성·추천 이유 | `gpt-4o-mini` | OPEN AI | 구조화 출력이 가능하고 별도 GPU 없이 빠르게 시작할 수 있음 |
 | V1 | 음악 한 곡 추천 | `intfloat/multilingual-e5-small` | 공개 가중치, AI 내부 실행 | 여행 분위기와 곡 설명의 의미 유사도를 작은 모델로 계산 가능 |
 | V2 | 동행자 후보 순위 | `intfloat/multilingual-e5-small` | 공개 가중치, AI 내부 실행 | 한국어를 포함한 다국어 문장 임베딩 모델이며 약 0.1B 규모라 CPU 서빙부터 검토 가능 |
 | V3 | 체크리스트 초안 | `Qwen/Qwen3-4B-Instruct-2507` | 공개 가중치, 별도 모델 런타임 | 4B 비사고형 지시 모델로 짧은 JSON 생성에 사용 가능하며 Apache 2.0 라이선스임 |
@@ -46,7 +46,7 @@ Gemini가 실패해도 경로 계산 결과는 남아 있으므로, 짧은 기�
 
 체크리스트는 여행지, 기간, 계절, 인원에 따라 짧은 항목을 생성해야 한다. 4B 비사고형 모델이면 충분하다고 판단했으며, 큰 모델보다 메모리와 추론 비용을 줄일 수 있다.
 
-다만 한국어 체크리스트 품질은 공식 사양만으로 보장할 수 없으므로, 도입 전에 국내 여행 30건으로 누락·중복·부적절 항목을 평가한다. 기준을 통과하지 못하면 V1의 Gemini API를 재사용한다.
+다만 한국어 체크리스트 품질은 공식 사양만으로 보장할 수 없으므로, 도입 전에 국내 여행 30건으로 누락·중복·부적절 항목을 평가한다. 기준을 통과하지 못하면 V1의 OPEN AI를 재사용한다.
 
 ### V3 영상: LTX-Video 2B Distilled FP8
 
@@ -103,7 +103,7 @@ V2에서 후보 요청마다 모든 프로필을 다시 임베딩하지 않는�
 
 ## 적용 순서
 
-1. V1 일정 생성에 `gemini-3.5-flash-lite`를 연결하고 기존 규칙 기반 결과를 검증 장치로 유지한다.
+1. V1 일정 생성에 `gpt-4o-mini`를 연결하고 기존 규칙 기반 결과를 검증 장치로 유지한다.
 2. `multilingual-e5-small`을 음악 추천에 먼저 적용한 뒤 같은 모델을 V2 매칭에 재사용한다.
 3. V3 체크리스트가 시작될 때 Qwen3-4B를 4bit로 서빙한다.
 4. 영상 기능이 실제 개발 범위에 포함되면 LTX-Video 전용 GPU 워커를 추가한다.
@@ -112,8 +112,8 @@ V2에서 후보 요청마다 모든 프로필을 다시 임베딩하지 않는�
 
 ## 참고 자료
 
-- [Gemini 3.5 Flash-Lite 공식 모델 문서](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite)
-- [Gemini API 공식 가격](https://ai.google.dev/gemini-api/docs/pricing)
+- [Gemini 3.5 Flash-Lite 공식 모델 문서](https://ai.google.dev/gemini-api/docs/models/gpt-4o-mini)
+- [OPEN AI 공식 가격](https://ai.google.dev/gemini-api/docs/pricing)
 - [multilingual-e5-small 모델 카드](https://huggingface.co/intfloat/multilingual-e5-small)
 - [Qwen3-4B-Instruct-2507 모델 카드](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507)
 - [LTX-Video 공식 저장소](https://github.com/Lightricks/LTX-Video)
