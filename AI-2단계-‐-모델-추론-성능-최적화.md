@@ -112,7 +112,7 @@ V2에서 후보 요청마다 모든 프로필을 다시 임베딩하지 않는�
 
 ## 참고 자료
 
-- [gpt-4o-mini 공식 모델 문서]([https://ai.google.dev/gemini-api/docs/models/gpt-4o-mini](https://developers.openai.com/api/docs/models/gpt-4o-mini))
+- [gpt-4o-mini 공식 모델 문서](https://ai.google.dev/gemini-api/docs/models/gpt-4o-mini](https://developers.openai.com/api/docs/models/gpt-4o-mini)
 - [OPEN AI 공식 가격](https://ai.google.dev/gemini-api/docs/pricing)
 - [multilingual-e5-small 모델 카드](https://huggingface.co/intfloat/multilingual-e5-small)
 - [Qwen3-4B-Instruct-2507 모델 카드](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507)
