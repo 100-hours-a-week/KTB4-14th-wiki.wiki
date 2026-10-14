@@ -16,9 +16,9 @@ V1 일정 생성에서 LLM이 장소를 직접 검색하거나 새 장소를 만
 
 ## 왜 이 조합을 선택했는가
 
-### V1: Gemini 3.5 Flash-Lite
+### V1: gpt-4o-mini
 
-V1은 모델 학습보다 풀스택 연동과 빠른 출시가 우선이다. 로컬 LLM을 운영하면 처음부터 GPU 인스턴스, 모델 로딩, 장애 대응이 필요하다. 반면 Gemini 3.5 Flash-Lite는 안정 버전이며 구조화 출력을 지원하므로 현재 일정 응답 JSON에 연결하기 쉽다.
+V1은 모델 학습보다 풀스택 연동과 빠른 출시가 우선이다. 로컬 LLM을 운영하면 처음부터 GPU 인스턴스, 모델 로딩, 장애 대응이 필요하다. 반면 gpt-4o-mini는 안정 버전이며 구조화 출력을 지원하므로 현재 일정 응답 JSON에 연결하기 쉽다.
 
 일정 생성 흐름은 다음과 같다.
 
@@ -73,7 +73,7 @@ Gemini가 실패해도 경로 계산 결과는 남아 있으므로, 짧은 기�
 
 | 모델 | 예상 병목 | 적용할 최적화 |
 |---|---|---|
-| Gemini 3.5 Flash-Lite | 네트워크 지연, 긴 입력·출력 토큰 | 후보 장소를 먼저 축소하고 JSON Schema와 출력 길이 제한 적용, 1회만 호출 |
+| gpt-4o-mini | 네트워크 지연, 긴 입력·출력 토큰 | 후보 장소를 먼저 축소하고 JSON Schema와 출력 길이 제한 적용, 1회만 호출 |
 | multilingual-e5-small | 후보마다 반복 임베딩 | 사용자·곡·후보 프로필이 바뀔 때만 임베딩을 계산해 저장, 후보는 배치 처리 |
 | multilingual-e5-small | CPU 추론 지연 | ONNX Runtime 적용 후 FP32와 INT8의 정확도·속도를 비교 |
 | Qwen3-4B-Instruct | 모델 로딩과 GPU 메모리 | 4bit 양자화, 최대 입력 2,048토큰·출력 512토큰, 모델 상시 로딩 |
@@ -112,7 +112,7 @@ V2에서 후보 요청마다 모든 프로필을 다시 임베딩하지 않는�
 
 ## 참고 자료
 
-- [Gemini 3.5 Flash-Lite 공식 모델 문서](https://ai.google.dev/gemini-api/docs/models/gpt-4o-mini)
+- [gpt-4o-mini 공식 모델 문서](https://ai.google.dev/gemini-api/docs/models/gpt-4o-mini)
 - [OPEN AI 공식 가격](https://ai.google.dev/gemini-api/docs/pricing)
 - [multilingual-e5-small 모델 카드](https://huggingface.co/intfloat/multilingual-e5-small)
 - [Qwen3-4B-Instruct-2507 모델 카드](https://huggingface.co/Qwen/Qwen3-4B-Instruct-2507)
